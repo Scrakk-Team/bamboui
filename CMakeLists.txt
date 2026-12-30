@@ -641,6 +641,7 @@ target_link_libraries(bamboo
         ${BAMBOO_FREETYPE}
         Threads::Threads
         ${CMAKE_DL_LIBS}
+        PkgConfig::GIO
 )
 if(WIN32)
     # SetCurrentProcessExplicitAppUserModelID (src/platform/desktop/win32.cpp).

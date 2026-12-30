@@ -14,6 +14,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+#include <gio/gio.h>
+
 #include <bamboo/core/app.hpp>
 
 #include <bamboo/anim/CssEffect.hpp>
@@ -1048,29 +1050,84 @@ struct AppState final : Ui {
 
     std::optional<std::string> pick_file(std::string_view filter_name,
                                          std::string_view pattern) override {
-#if defined(BAMBOO_HAVE_WEBKIT)
-        static const bool gtk_ready = gtk_init_check(nullptr, nullptr) != FALSE;
-        if (!gtk_ready) return std::nullopt;
-        GtkWidget* dialog = gtk_file_chooser_dialog_new(
-            "Seleccionar archivo", nullptr, GTK_FILE_CHOOSER_ACTION_OPEN, "Cancelar",
-            GTK_RESPONSE_CANCEL, "Abrir", GTK_RESPONSE_ACCEPT, nullptr);
-        gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
-        gtk_window_present(GTK_WINDOW(dialog));
+#if defined(BAMBOO_HAVE_IBUS) || defined(BAMBOO_HAVE_GIO)
+        // Use XDG Desktop Portal (org.freedesktop.portal.FileChooser) for native
+        // file chooser dialogs without requiring GTK. This works on any desktop
+        // that implements the portal (GNOME, KDE, etc.).
+        static const bool gio_ready = [] {
+#if defined(BAMBOO_HAVE_IBUS)
+            return true; // IBus backend already initializes GIO
+#else
+            return g_io_modules_load_all_in_directory(nullptr);
+#endif
+        }();
+        if (!gio_ready) return std::nullopt;
+
+        GDBusConnection* connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+        if (!connection) return std::nullopt;
+
+        GVariantBuilder filters_builder;
+        g_variant_builder_init(&filters_builder, G_VARIANT_TYPE("a(sas)"));
+
         if (!pattern.empty()) {
-            GtkFileFilter* filter = gtk_file_filter_new();
-            gtk_file_filter_set_name(filter, std::string(filter_name).c_str());
-            gtk_file_filter_add_pattern(filter, std::string(pattern).c_str());
-            gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
+            GVariantBuilder patterns_builder;
+            g_variant_builder_init(&patterns_builder, G_VARIANT_TYPE("as"));
+            g_variant_builder_add_value(&patterns_builder, g_variant_new_string(std::string(pattern).c_str()));
+            g_variant_builder_add(&filters_builder, "(sas)", std::string(filter_name).c_str(), g_variant_builder_end(&patterns_builder));
         }
+
+        GVariant* options = g_variant_new(
+            "(a(sas)ssb)",
+            &filters_builder,
+            "",  // current_folder (empty = default)
+            "",  // current_name (empty = no suggestion)
+            false  // multiple = false
+        );
+
+        GError* error = nullptr;
+        GVariant* dbus_result = g_dbus_connection_call_sync(
+            connection,
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.FileChooser",
+            "OpenFile",
+            options,
+            G_VARIANT_TYPE("(u(ao))"),
+            G_DBUS_CALL_FLAGS_NONE,
+            -1,
+            nullptr,
+            &error
+        );
+
+        g_object_unref(connection);
+
         std::optional<std::string> result;
-        if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
-            gchar* filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
-            if (filename) {
-                result = filename;
-                g_free(filename);
+        if (dbus_result && !error) {
+            GVariant* response = g_variant_get_child_value(dbus_result, 0);
+            if (response) {
+                GVariantIter iter;
+                g_variant_iter_init(&iter, response);
+                GVariant* child;
+                while ((child = g_variant_iter_next_value(&iter))) {
+                    if (g_variant_is_of_type(child, G_VARIANT_TYPE("o"))) {
+                        const char* uri = g_variant_get_string(child, nullptr);
+                        if (uri && g_str_has_prefix(uri, "file://")) {
+                            result = std::string(uri + 7); // strip "file://"
+                        }
+                        g_variant_unref(child);
+                        break;
+                    }
+                    g_variant_unref(child);
+                }
+                g_variant_unref(response);
             }
+            g_variant_unref(dbus_result);
         }
-        gtk_widget_destroy(dialog);
+
+        if (error) {
+            g_error_free(error);
+        }
+
         return result;
 #else
         (void)filter_name;

@@ -71,6 +71,7 @@ if(NOT TARGET BambooVendored::harfbuzz)
     pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
 endif()
 pkg_check_modules(FREETYPE2 REQUIRED IMPORTED_TARGET freetype2)
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0 gio-unix-2.0)
 # Unicode segmentation (graphemes, line-break opportunities, bidi).
 if(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
     # Cross MSVC build: ICU archives were built for the MSVC ABI out of
