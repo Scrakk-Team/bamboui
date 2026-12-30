@@ -955,7 +955,7 @@ set(BAMBOO_DEMOSTRATION_APPS
 foreach(_demo IN LISTS BAMBOO_DEMOSTRATION_APPS)
     add_executable(bamboo_demo_${_demo}
         "examples/demostration/${_demo}/main.cpp")
-    target_link_libraries(bamboo_demo_${_demo} PRIVATE bamboo)
+    target_link_libraries(bamboo_demo_${_demo} PRIVATE bamboo PkgConfig::GLFW3)
     target_include_directories(bamboo_demo_${_demo} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/examples/demostration")
     add_custom_command(TARGET bamboo_demo_${_demo} POST_BUILD
@@ -1361,7 +1361,7 @@ add_test(NAME colorpicker COMMAND bamboo_colorpicker_tests)
 
 # Slider: logic, range, state/registry, geometry, interactions and styling.
 add_executable(bamboo_slider_tests tests/slider_test.cpp)
-target_link_libraries(bamboo_slider_tests PRIVATE bamboo)
+target_link_libraries(bamboo_slider_tests PRIVATE bamboo PkgConfig::GLFW3)
 target_include_directories(bamboo_slider_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_test(NAME slider COMMAND bamboo_slider_tests)
 

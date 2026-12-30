@@ -87,13 +87,12 @@ Ninja, using vcpkg for dependencies (no pkg-config, xwin or Wine). Prerequisites
 - **Visual Studio 2022 Build Tools** with the C++ workload
   (`Microsoft.VisualStudio.Workload.VCTools`).
 - **CMake ≥ 3.22** and **Ninja** in `PATH`.
-- **vcpkg** cloned into `.win-deps/vcpkg` (or `BAMBOO_VCPKG_ROOT`):
-
-  ```powershell
-  git clone https://github.com/microsoft/vcpkg .win-deps/vcpkg
-  .\.win-deps\vcpkg\bootstrap-vcpkg.bat
-  .\.win-deps\vcpkg\vcpkg.exe install icu glfw3 freetype "harfbuzz[freetype]" libwebp tiff --triplet x64-windows-static-md
-  ```
+- **vcpkg**: `build-windows.ps1` clones and bootstraps vcpkg into
+  `.win-deps/vcpkg` (or uses `BAMBOO_VCPKG_ROOT`) and installs the required
+  `x64-windows-static-md` packages (`icu glfw3 freetype "harfbuzz[freetype]"
+  libwebp tiff`) automatically. A `glfw3_DIR` environment variable pointing at
+  another triplet is ignored; delete a stale `glfw3_DIR` CMake cache entry if
+  building manually.
 
 - **Dawn for Windows**: the `…-windows-latest-Release.tar.gz` asset for
   `BAMBOO_DAWN_TAG`, extracted into `third_party/dawn-win` (or

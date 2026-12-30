@@ -3,9 +3,9 @@
 # Prerequisites (see docs/en/getting-started/install.md):
 #   - Visual Studio 2022 Build Tools with the C++ workload
 #   - CMake >= 3.22 and Ninja
-#   - vcpkg dependencies built for x64-windows-static-md:
-#       icu glfw3 freetype "harfbuzz[freetype]" libwebp tiff
-#   - Dawn for Windows extracted under third_party/dawn-win
+#   - git (the script clones/bootstraps vcpkg and installs the x64-windows-static-md
+#     dependencies icu glfw3 freetype "harfbuzz[freetype]" libwebp tiff)
+#   - Dawn for Windows extracted under third_party/dawn-win (downloaded if absent)
 #
 # Examples:
 #   .\build-windows.ps1
@@ -40,12 +40,28 @@ function Import-MsvcEnvironment {
     if (-not (Test-Path $vcvars)) {
         throw "Visual Studio 2022 C++ Build Tools not found (missing $vcvars)."
     }
-    $lines = & cmd.exe /d /s /c "`"$vcvars`" >nul && set"
-    if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed" }
-    foreach ($line in $lines) {
-        if ($line -match '^([^=]+)=(.*)$') {
-            [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
+    # Run vcvars from a temporary batch file instead of a quoted `cmd /c`
+    # one-liner. Passing `"vcvars64.bat" >nul && set` directly on the command
+    # line can fail with "The input line is too long." on machines with a
+    # large PATH/environment (the batch expands the environment inline).
+    $envDump = Join-Path $env:TEMP ("bamboo-vcvars-" + [guid]::NewGuid().ToString("N") + ".cmd")
+    try {
+        $batch = @(
+            "@echo off",
+            "call `"$vcvars`" >nul",
+            "if errorlevel 1 exit /b %errorlevel%",
+            "set"
+        ) -join "`r`n"
+        Set-Content -Path $envDump -Value $batch -Encoding ASCII
+        $lines = & cmd.exe /d /s /c "`"$envDump`""
+        if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed (exit code $LASTEXITCODE)" }
+        foreach ($line in $lines) {
+            if ($line -match '^([^=]+)=(.*)$') {
+                [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
+            }
         }
+    } finally {
+        Remove-Item -Force -ErrorAction SilentlyContinue $envDump
     }
 }
 
@@ -71,8 +87,35 @@ $ninja = Find-Tool "ninja.exe" "Ninja-build\.Ninja" @("C:\Program Files\Ninja\ni
 $vcpkgRoot = if ($env:BAMBOO_VCPKG_ROOT) { $env:BAMBOO_VCPKG_ROOT } else { Join-Path $root ".win-deps\vcpkg" }
 $toolchain = Join-Path $vcpkgRoot "scripts\buildsystems\vcpkg.cmake"
 if (-not (Test-Path $toolchain)) {
-    throw "vcpkg not found at $vcpkgRoot. Clone vcpkg into .win-deps/vcpkg and run bootstrap-vcpkg.bat (or set BAMBOO_VCPKG_ROOT)."
+    Write-Host "== vcpkg not found at $vcpkgRoot; cloning into .win-deps/vcpkg"
+    New-Item -ItemType Directory -Force -Path (Split-Path $vcpkgRoot -Parent) | Out-Null
+    & git clone --depth 1 https://github.com/microsoft/vcpkg $vcpkgRoot
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to clone vcpkg into $vcpkgRoot. Clone it manually or set BAMBOO_VCPKG_ROOT."
+    }
 }
+$vcpkgExe = Join-Path $vcpkgRoot "vcpkg.exe"
+if (-not (Test-Path $vcpkgExe)) {
+    Write-Host "== bootstrapping vcpkg"
+    & cmd.exe /d /c "`"$(Join-Path $vcpkgRoot 'bootstrap-vcpkg.bat')`" -disableMetrics"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $vcpkgExe)) {
+        throw "vcpkg bootstrap failed."
+    }
+}
+
+# A stale glfw3_DIR from the environment (for example pointing at an
+# x64-windows package) would shadow the x64-windows-static-md config that the
+# vcpkg toolchain provides, producing ABI/library mismatches.
+if ($env:glfw3_DIR) {
+    Write-Host "== ignoring glfw3_DIR from environment ($env:glfw3_DIR); using vcpkg instead"
+    Remove-Item Env:glfw3_DIR
+}
+
+$vcpkgTriplet = "x64-windows-static-md"
+$vcpkgDeps = @("icu", "glfw3", "freetype", "harfbuzz[freetype]", "libwebp", "tiff")
+Write-Host "== vcpkg install ($vcpkgTriplet)"
+& $vcpkgExe install --triplet $vcpkgTriplet @vcpkgDeps
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $dawnRoot = if ($env:BAMBOO_DAWN_ROOT) { $env:BAMBOO_DAWN_ROOT } else { Join-Path $root "third_party\dawn-win" }
 if (-not (Test-Path (Join-Path $dawnRoot "include\dawn\webgpu_cpp.h"))) {
@@ -84,12 +127,31 @@ if ($Clean -and (Test-Path $buildPath)) {
     Remove-Item -Recurse -Force $buildPath
 }
 
+# An existing CMakeCache can pin glfw3_DIR to a different install/triplet
+# (e.g. an x64-windows package instead of x64-windows-static-md), which makes
+# find_package(glfw3) fail or link the dynamic glfw3.dll. Drop that cache
+# entry so the vcpkg toolchain resolves the correct static-md config.
+$cmakeCache = Join-Path $buildPath "CMakeCache.txt"
+$uncacheArgs = @()
+if (Test-Path $cmakeCache) {
+    $expectedGlfwDir = (Join-Path $vcpkgRoot "installed\$vcpkgTriplet\share\glfw3") -replace '\\', '/'
+    $cachedGlfw = Select-String -Path $cmakeCache -Pattern '^glfw3_DIR:(?:PATH|FILEPATH|UNINITIALIZED)=(.*)$' |
+        Select-Object -First 1
+    if ($cachedGlfw) {
+        $cachedValue = $cachedGlfw.Matches[0].Groups[1].Value.Trim().Trim('"') -replace '\\', '/'
+        if ($cachedValue -and $cachedValue -ne $expectedGlfwDir) {
+            Write-Host "== clearing stale glfw3_DIR cache entry ($cachedValue)"
+            $uncacheArgs += @("-U", "glfw3_DIR")
+        }
+    }
+}
+
 Write-Host "== BamboUI / Windows native (MSVC x64, Ninja) -> $buildPath"
-& $cmake -S $root -B $buildPath -G Ninja `
+& $cmake @uncacheArgs -S $root -B $buildPath -G Ninja `
     "-DCMAKE_BUILD_TYPE=$Config" `
     "-DCMAKE_MAKE_PROGRAM=$ninja" `
     "-DCMAKE_TOOLCHAIN_FILE=$toolchain" `
-    "-DVCPKG_TARGET_TRIPLET=x64-windows-static-md" `
+    "-DVCPKG_TARGET_TRIPLET=$vcpkgTriplet" `
     "-DBAMBOO_DAWN_ROOT=$dawnRoot" `
     "-DBAMBOO_DAWN_MODE=local"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
