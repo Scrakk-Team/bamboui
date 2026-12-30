@@ -144,9 +144,17 @@ set(BAMBOO_DAWN_TAG "v20261104.212356" CACHE STRING "Dawn release tag")
 
 if(APPLE)
     if(CMAKE_OSX_ARCHITECTURES STREQUAL "")
-        message(FATAL_ERROR
-            "CMAKE_OSX_ARCHITECTURES must be explicit on macOS (arm64, x86_64, or arm64;x86_64); this prevents selecting a Dawn binary for the wrong CPU.")
-    elseif(CMAKE_OSX_ARCHITECTURES MATCHES "(^|;)arm64(;|$)" AND CMAKE_OSX_ARCHITECTURES MATCHES "(^|;)x86_64(;|$)")
+        if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+            set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "macOS architectures" FORCE)
+        elseif(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+            set(CMAKE_OSX_ARCHITECTURES "x86_64" CACHE STRING "macOS architectures" FORCE)
+        else()
+            message(FATAL_ERROR
+                "Cannot infer CMAKE_OSX_ARCHITECTURES from CMAKE_HOST_SYSTEM_PROCESSOR='${CMAKE_HOST_SYSTEM_PROCESSOR}'; pass arm64, x86_64 or arm64;x86_64 explicitly.")
+        endif()
+        message(STATUS "macOS: defaulting CMAKE_OSX_ARCHITECTURES to ${CMAKE_OSX_ARCHITECTURES}")
+    endif()
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "(^|;)arm64(;|$)" AND CMAKE_OSX_ARCHITECTURES MATCHES "(^|;)x86_64(;|$)")
         set(_bamboo_dawn_macos_arch "universal")
         set(_bamboo_dawn_macos_root "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dawn-universal")
     elseif(CMAKE_OSX_ARCHITECTURES MATCHES "(^|;)x86_64(;|$)")
@@ -166,11 +174,19 @@ if(APPLE)
     set(BAMBOO_DAWN_CONFIG_ARCH "${_bamboo_dawn_macos_arch}" CACHE INTERNAL
         "Dawn architecture selected for this build directory")
     set(BAMBOO_DAWN_ROOT "${_bamboo_dawn_macos_root}" CACHE PATH "Dawn root")
-    set(BAMBOO_DAWN_URL_ARM64 "" CACHE STRING "Verified Dawn macOS arm64 archive URL")
-    set(BAMBOO_DAWN_URL_X86_64 "" CACHE STRING "Verified Dawn macOS x86_64 archive URL")
+    set(BAMBOO_DAWN_URL_ARM64
+        "https://github.com/google/dawn/releases/download/${BAMBOO_DAWN_TAG}/Dawn-5d740418dea3c204d82fc369305bd5f8c76f1d49-macos-latest-Release.tar.gz"
+        CACHE STRING "Verified Dawn macOS arm64 archive URL")
+    set(BAMBOO_DAWN_URL_X86_64
+        "https://github.com/google/dawn/releases/download/${BAMBOO_DAWN_TAG}/Dawn-5d740418dea3c204d82fc369305bd5f8c76f1d49-macos-15-intel-Release.tar.gz"
+        CACHE STRING "Verified Dawn macOS x86_64 archive URL")
     set(BAMBOO_DAWN_URL_UNIVERSAL "" CACHE STRING "Verified universal Dawn macOS archive URL")
-    set(BAMBOO_DAWN_SHA256_ARM64 "" CACHE STRING "SHA-256 for the verified arm64 Dawn archive")
-    set(BAMBOO_DAWN_SHA256_X86_64 "" CACHE STRING "SHA-256 for the verified x86_64 Dawn archive")
+    set(BAMBOO_DAWN_SHA256_ARM64
+        "59e489cca13e1270edc441e185107e7a3ac8c581604557ca097d55b2f6b2103e"
+        CACHE STRING "SHA-256 for the verified arm64 Dawn archive")
+    set(BAMBOO_DAWN_SHA256_X86_64
+        "6ce0c1839d0cb9500f0036cc1adb293fe9bf691974279acc1ca8ce98c3e9b088"
+        CACHE STRING "SHA-256 for the verified x86_64 Dawn archive")
     set(BAMBOO_DAWN_SHA256_UNIVERSAL "" CACHE STRING "SHA-256 for the verified universal Dawn archive")
     set(BAMBOO_DAWN_SHA256 "" CACHE STRING "SHA-256 for BAMBOO_DAWN_URL (macOS download override)")
     if(_bamboo_dawn_macos_arch STREQUAL "x86_64")
@@ -195,9 +211,9 @@ endif()
 set(BAMBOO_DAWN_URL "${_bamboo_dawn_default_url}" CACHE STRING "Dawn prebuilt URL")
 
 if(BAMBOO_DAWN_MODE STREQUAL "local" AND NOT EXISTS "${BAMBOO_DAWN_ROOT}/include/dawn/webgpu_cpp.h")
-    if(APPLE)
+    if(APPLE AND _bamboo_dawn_macos_arch STREQUAL "universal")
         message(FATAL_ERROR
-            "Dawn not found at ${BAMBOO_DAWN_ROOT}. Provide a verified ${_bamboo_dawn_macos_arch} Dawn install or use BAMBOO_DAWN_MODE=system; Ubuntu artifacts are never selected on macOS.")
+            "Dawn not found at ${BAMBOO_DAWN_ROOT}. There is no pinned universal macOS Dawn archive: provide BAMBOO_DAWN_ROOT or BAMBOO_DAWN_MODE=download with an explicit universal URL and SHA-256; Ubuntu artifacts are never selected on macOS.")
     else()
         message(STATUS "Dawn not found in third_party, downloading prebuilt release…")
         set(BAMBOO_DAWN_MODE "download" CACHE STRING "" FORCE)
