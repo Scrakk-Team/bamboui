@@ -83,6 +83,7 @@
 #include <chrono>
 #include <cmath>
 #include <optional>
+#include <semaphore>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -4010,12 +4011,34 @@ int App::run(const WindowOptions& options, const Theme& theme,
     state.m_window_size_limits = options.size_limits.normalized();
     const WindowSize initial_size =
         clamp_window_size(options.width, options.height, state.m_window_size_limits);
-    // Dawn device creation is the only background phase. Cocoa, CAMetalLayer,
-    // Dawn surface, renderer and every frame operation stay serialized on the
-    // GLFW/UI thread, so the window cannot race surface lifetime.
+    // On macOS, Dawn device creation is the only background phase: Cocoa,
+    // CAMetalLayer, the Dawn surface, renderer and every frame operation stay
+    // serialized on the GLFW/UI thread, so the window cannot race surface
+    // lifetime. On Linux and Windows, device, surface and renderer keep
+    // initializing on the background worker, overlapping GLFW/window setup and
+    // the first-frame build for fast startup.
     gpu::Context::NativeSurface native{};
     bool native_ok = false;
-    bool gpu_device_ready = false;
+    bool gpu_init_ready = false;
+#if !defined(__APPLE__)
+    std::binary_semaphore gpu_native_ready{0};
+    std::jthread gpu_worker([&] {
+        const auto device_begin = std::chrono::steady_clock::now();
+        bool ok = state.m_gpu.init_device(options.vsync);
+        state.m_startup.gpu_device = elapsed_ms(device_begin);
+        gpu_native_ready.acquire();
+        const auto surface_begin = std::chrono::steady_clock::now();
+        if (ok && native_ok) ok = state.m_gpu.create_surface(native);
+        state.m_startup.surface = elapsed_ms(surface_begin);
+        const auto renderer_begin = std::chrono::steady_clock::now();
+        if (ok) {
+            ok = state.m_renderer.init(state.m_gpu.device, state.m_gpu.queue,
+                                       state.m_gpu.format, state.m_gpu.instance);
+        }
+        state.m_startup.renderer = elapsed_ms(renderer_begin);
+        gpu_init_ready = ok;
+    });
+#endif
 
     glfwSetErrorCallback([](int code, const char* description) {
         BAMBOO_ERROR("GLFW %d: %s", code, description);
@@ -4023,7 +4046,11 @@ int App::run(const WindowOptions& options, const Theme& theme,
 
     if (!glfwInit()) {
         BAMBOO_ERROR("GLFW: init failed");
+#if defined(__APPLE__)
         state.m_gpu.shutdown();
+#else
+        gpu_native_ready.release();
+#endif
         return 1;
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -4060,7 +4087,11 @@ int App::run(const WindowOptions& options, const Theme& theme,
                                           options.title.c_str(), nullptr, nullptr);
     if (!window) {
         BAMBOO_ERROR("GLFW: cannot create window");
+#if defined(__APPLE__)
         state.m_gpu.shutdown();
+#else
+        gpu_native_ready.release();
+#endif
         glfwTerminate();
         return 1;
     }
@@ -4069,14 +4100,17 @@ int App::run(const WindowOptions& options, const Theme& theme,
     // Apply the same constraints the frameless/manual resize clamp uses.
     apply_window_size_limits(window, state.m_window_size_limits);
 
-    std::jthread gpu_worker([&] {
-        const auto device_begin = std::chrono::steady_clock::now();
-        gpu_device_ready = state.m_gpu.init_device(options.vsync);
-        state.m_startup.gpu_device = elapsed_ms(device_begin);
-    });
-    gpu_worker.join();
+#if defined(__APPLE__)
+    {
+        std::jthread gpu_worker([&] {
+            const auto device_begin = std::chrono::steady_clock::now();
+            gpu_init_ready = state.m_gpu.init_device(options.vsync);
+            state.m_startup.gpu_device = elapsed_ms(device_begin);
+        });
+        gpu_worker.join();
+    }
     native_ok = state.m_gpu.capture_native(window, native);
-    if (!gpu_device_ready || !native_ok) {
+    if (!gpu_init_ready || !native_ok) {
         BAMBOO_ERROR("WebGPU: device or native surface initialization failed");
         if (native_ok) state.m_gpu.release_native(native);
         state.m_gpu.shutdown();
@@ -4084,15 +4118,17 @@ int App::run(const WindowOptions& options, const Theme& theme,
         glfwTerminate();
         return 1;
     }
-    const auto surface_begin = std::chrono::steady_clock::now();
-    const bool surface_ok = state.m_gpu.create_surface(native);
-    state.m_startup.surface = elapsed_ms(surface_begin);
-    const auto renderer_begin = std::chrono::steady_clock::now();
-    const bool renderer_ok = surface_ok &&
-        state.m_renderer.init(state.m_gpu.device, state.m_gpu.queue,
-                              state.m_gpu.format, state.m_gpu.instance);
-    state.m_startup.renderer = elapsed_ms(renderer_begin);
-    const bool gpu_init_ready = surface_ok && renderer_ok;
+    {
+        const auto surface_begin = std::chrono::steady_clock::now();
+        const bool surface_ok = state.m_gpu.create_surface(native);
+        state.m_startup.surface = elapsed_ms(surface_begin);
+        const auto renderer_begin = std::chrono::steady_clock::now();
+        const bool renderer_ok = surface_ok &&
+            state.m_renderer.init(state.m_gpu.device, state.m_gpu.queue,
+                                  state.m_gpu.format, state.m_gpu.instance);
+        state.m_startup.renderer = elapsed_ms(renderer_begin);
+        gpu_init_ready = surface_ok && renderer_ok;
+    }
     if (!gpu_init_ready) {
         BAMBOO_ERROR("WebGPU: context/renderer init failed");
         state.m_gpu.shutdown();
@@ -4100,9 +4136,12 @@ int App::run(const WindowOptions& options, const Theme& theme,
         glfwTerminate();
         return 1;
     }
+#else
+    native_ok = state.m_gpu.capture_native(window, native);
+#endif
     state.m_x11_window = native.x11_window;
     state.m_x11_display = native.display;
-    state.m_window_handle = make_window_handle(window, native, true);
+    state.m_window_handle = make_window_handle(window, native, native_ok);
     if (state.m_identity.valid()) {
         const desktop::BackendResult identity_result =
             desktop::apply_window_identity(state.m_identity, state.m_window_handle);
@@ -4152,6 +4191,10 @@ int App::run(const WindowOptions& options, const Theme& theme,
             }
         }
     }
+#if !defined(__APPLE__)
+    gpu_native_ready.release();
+#endif
+
     // Keep the window hidden until the first frame is built, laid out and
     // presented (glfwShowWindow at the end of the first frame) so the user
     // never sees an empty/theme-colored surface while startup work runs.
@@ -4202,8 +4245,8 @@ int App::run(const WindowOptions& options, const Theme& theme,
     if (!options.font_path.empty()) {
         txt::set_default_font(options.font_path);
     }
-    // Surface creation and renderer setup are complete before the first frame;
-    // this pass only records initial logical metrics.
+    // The GPU surface/renderer may still be initializing on the worker; this
+    // pass only records initial logical metrics.
     refresh_metrics(state, false);
     state.m_startup.text = elapsed_ms(text_begin);
 
@@ -6067,7 +6110,13 @@ int App::run(const WindowOptions& options, const Theme& theme,
 
             const auto gpu_begin = std::chrono::steady_clock::now();
             if (!gpu_ready) {
+#if defined(__APPLE__)
                 // The device worker was joined before surface/renderer init.
+#else
+                // Join first: renderer.init() initializes the image cache,
+                // and prefetch() must not read its limits concurrently.
+                gpu_worker.join();
+#endif
                 state.m_renderer.prefetch_images(state.frame);
                 if (!gpu_init_ready) {
                     BAMBOO_ERROR("WebGPU: context/renderer init failed");
