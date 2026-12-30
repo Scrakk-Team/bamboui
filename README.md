@@ -108,7 +108,7 @@ Real native apps running on BamboUI (captured from the showcase on the website):
 
 | Area | What ships today | Docs |
 | --- | --- | --- |
-| **Window & app loop** | GLFW window with native or custom titlebar, DPI/input/clipboard, global shortcuts, drag-and-drop, scroll and focus handling. Linux X11/Wayland (Dawn/Vulkan) and native Windows MSVC (Dawn/D3D12, DXGI display-GPU selection, disk pipeline cache) builds are in the tree; macOS app-identity backend is guarded. | [Quick start](docs/en/getting-started/quickstart.md) · [Events](docs/en/guides/events.md) |
+| **Window & app loop** | GLFW window with native or custom titlebar, DPI/input/clipboard, global shortcuts, drag-and-drop, scroll and focus handling. Linux X11/Wayland (Dawn/Vulkan) and native Windows MSVC (Dawn/D3D12, DXGI display-GPU selection, disk pipeline cache) builds are in the tree; an experimental first step toward macOS (GLFW Cocoa + Dawn Metal) is available but not yet fully stable, and the macOS app-identity backend is guarded. | [Quick start](docs/en/getting-started/quickstart.md) · [Events](docs/en/guides/events.md) |
 | **WebGPU renderer** | Dawn/WebGPU, WGSL/SPIR-V shaders, instanced SDF rects with per-corner radius/border/shadow, FreeType + HarfBuzz + ICU text, image/glyph/triangle batches, blur passes, baked glyph atlas, analytic AA (no MSAA) and Linux Vulkan ICD selection. | [Renderer](docs/en/architecture/renderer.md) · [Architecture](docs/en/architecture/overview.md) |
 | **Layout & retention** | Flex, block and grid; CSS-compatible shrink; `fit_content()`; retained scene with paint/layout/structural classification; incremental subtree relayout inside fixed boxes; `Element::bind_*` live bindings and explicit damage. | [Layout](docs/en/guides/layout.md) · [Retained updates](docs/en/guides/retained-updates.md) · [Paint-only guide](docs/en/guides/paint-only-guide.md) |
 | **Components** | **39** component folders discovered from `data/component.json`: base, text, input, multilineinput, code editor, markdown, button, checkbox, switch, slider, select, colorpicker, containers, contextmenu, overlay, tooltip, titlebar, scroll, resize, drag-and-drop, dynamic image, GIF viewer, image container, icon, shapes, native surface, terminal, effects and more. | [Component index](docs/en/components/README.md) · [Creating a component](docs/en/components/creating-a-component.md) |
@@ -126,7 +126,7 @@ BamboUI is **usable today for real applications**: it ships 39 components, anima
 
 **Known limits** (kept in the docs and code):
 
-- Window and GPU backends in the tree: **Linux** (GLFW X11/Wayland + Dawn/Vulkan) and **Windows** (native MSVC + Dawn/D3D12, plus Linux-to-Windows cross-build); the published benchmarks were measured on Linux.
+- Window and GPU backends in the tree: **Linux** (GLFW X11/Wayland + Dawn/Vulkan) and **Windows** (native MSVC + Dawn/D3D12, plus Linux-to-Windows cross-build), plus an **experimental macOS** Cocoa/Metal step (not yet fully stable); the published benchmarks were measured on Linux.
 - No MSAA: anti-aliasing is analytic via SDF coverage.
 - `clip()` is parsed but not enforced; draw order is rects-then-glyphs per frame.
 - Incremental layout reuses fixed-box branches; structural changes outside fixed boxes fall back to full layout. Normal apps use retained bindings and the automatic update path; `request_paint()` remains an advanced escape hatch and legacy rebuild is the correctness fallback.

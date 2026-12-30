@@ -144,35 +144,29 @@ The artifacts land in `build-win-msvc/bamboo.dll`, `bamboo.lib`, and
 `bamboo_treesitter.lib`. The script fails with an explicit message if the
 toolchain or Dawn for Windows is missing.
 
-## macOS (standalone window)
+## macOS (experimental standalone window)
 
-The macOS path uses GLFW Cocoa and Dawn Metal. It is an Objective-C++ build; no X11, Wayland or `pkg-config` is required for the window/backend layer. `Embedded::attach` refuses a host view that already has a layer rather than replacing host-owned state; use `Embedded::overlay` or `Embedded::offscreen` for a host that owns its rendering surface. The current tree does not guess a macOS Dawn archive filename. Provide a verified architecture-matching Dawn install via `BAMBOO_DAWN_ROOT` or `BAMBOO_DAWN_MODE=system`; Ubuntu artifacts are never selected on macOS:
+> **Experimental:** macOS support is a first step toward compatibility and is **not yet fully stable**. The Linux and Windows targets remain the primary supported platforms; macOS has no CI job, no release/universal pipeline and no IME implementation yet.
+
+The macOS path uses GLFW Cocoa and Dawn Metal. It is an Objective-C++ build; no X11, Wayland or `pkg-config` is required for the window/backend layer. `Embedded::attach` refuses a host view that already has a layer rather than replacing host-owned state; use `Embedded::overlay` or `Embedded::offscreen` for a host that owns its rendering surface. Bundle ICU with Homebrew (it is keg-only, so point CMake at it) and let CMake pick the pinned, SHA-256-verified Dawn macOS archive for the host architecture:
 
 ```bash
-# Apple Silicon
+brew install icu
 cmake -S . -B build-macos -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_OSX_ARCHITECTURES=arm64 \
-  -DBAMBOO_DAWN_MODE=system
-
-# Intel
-cmake -S . -B build-macos-intel -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_OSX_ARCHITECTURES=x86_64 \
-  -DBAMBOO_DAWN_MODE=system
-
+  -DCMAKE_PREFIX_PATH="$(brew --prefix icu)"
 cmake --build build-macos --parallel
 BAMBOO_MACOS_WINDOW_SMOKE=1 ctest --test-dir build-macos -R macos_window_smoke --output-on-failure
 ```
 
-Always set `CMAKE_OSX_ARCHITECTURES` explicitly so Dawn cannot be selected for the wrong CPU. For an explicit download, pass the matching URL and SHA-256, for example `-DBAMBOO_DAWN_MODE=download -DBAMBOO_DAWN_URL_ARM64=<verified-url> -DBAMBOO_DAWN_SHA256_ARM64=<sha256>` (or `_X86_64`). URL-only downloads are rejected. Universal binaries are not generated automatically: build and validate both slices, then create the release artifact with an explicit `lipo`/XCFramework pipeline after confirming that the selected Dawn, GLFW and ICU libraries contain both architectures. The macOS IME backend remains limited/untested; this port does not claim production IME parity. Use `BAMBOO_IME_BACKEND=none` for a deterministic standalone smoke run if text composition is not required.
+`CMAKE_OSX_ARCHITECTURES` defaults to the host CPU (`arm64` on Apple Silicon, `x86_64` on Intel); pass it explicitly to cross-build or build a universal binary (`arm64;x86_64`). Dawn archives are pinned with SHA-256 for arm64 and x86_64 (`BAMBOO_DAWN_MODE=download` is used automatically when no local Dawn is present; override with `BAMBOO_DAWN_URL_ARM64`/`BAMBOO_DAWN_SHA256_ARM64`, `_X86_64`, or use `-DBAMBOO_DAWN_MODE=system` with `BAMBOO_DAWN_ROOT`). URL-only downloads are rejected. For a universal build there is no pinned universal archive: provide `BAMBOO_DAWN_ROOT` or explicit universal URL and SHA-256. Universal binaries are not generated automatically: build and validate both slices, then create the release artifact with an explicit `lipo`/XCFramework pipeline after confirming that the selected Dawn, GLFW and ICU libraries contain both architectures. The macOS IME backend remains absent; this port does not claim production IME parity. Use `BAMBOO_IME_BACKEND=none` for a deterministic standalone smoke run if text composition is not required.
 
 ## Dawn: where WebGPU comes from
 
 The cache variable `BAMBOO_DAWN_MODE` decides the source, in this order (`cmake/Dependencies.cmake`):
 
-- `local` (default) — `third_party/dawn` on Linux, `third_party/dawn-win` on native Windows, or the selected `third_party/dawn-arm64` / `third_party/dawn-x86_64` root on macOS. macOS does not silently select a Linux artifact.
-- `download` — downloads the pinned prebuilt on Linux/Windows. On macOS, provide a verified URL and matching `BAMBOO_DAWN_SHA256_ARM64`, `BAMBOO_DAWN_SHA256_X86_64`, or `BAMBOO_DAWN_SHA256_UNIVERSAL`; URL-only downloads are rejected.
+- `local` (default) — `third_party/dawn` on Linux, `third_party/dawn-win` on native Windows, or the selected `third_party/dawn-arm64` / `third_party/dawn-x86_64` root on macOS. When absent, CMake downloads the pinned archive (also on macOS arm64/x86_64); macOS never selects a Linux artifact.
+- `download` — downloads the pinned prebuilt on Linux/Windows and macOS arm64/x86_64 (SHA-256 verified). On macOS, `BAMBOO_DAWN_URL_ARM64`/`BAMBOO_DAWN_SHA256_ARM64`, `BAMBOO_DAWN_URL_X86_64`/`BAMBOO_DAWN_SHA256_X86_64`, or the `_UNIVERSAL` pair override the defaults; URL-only downloads are rejected.
 - `system` — system `find_package(Dawn)`. Configure also requires a runnable host `tint`: CMake checks `${BAMBOO_DAWN_ROOT}/bin/tint`, then `tint` on `PATH`. A system Dawn package without Tint fails at configure time; set `BAMBOO_DAWN_ROOT` to the Dawn root containing `bin/tint` or install the matching host Tint separately.
 
 ```bash
@@ -184,7 +178,7 @@ Dawn targets Vulkan, D3D12, Metal, and browser according to the README; in this 
 
 ### macOS CI status
 
-The `macos_surface_ownership` CTest contract covers host-layer rejection and standalone layer/state restoration; it runs only on macOS. A macOS CI job is intentionally not enabled yet. The repository does not currently pin verified macOS Dawn archive URLs and SHA-256 values, and it does not establish confirmed GitHub-hosted runner labels for both arm64 and Intel builds. Do not add a guessed `runs-on` label or URL. The remaining CI work is to record those exact inputs, then add separate arm64 and x86_64 compile jobs that run `macos_window_smoke` with the pinned Dawn archive and the matching host Tint path.
+The `macos_surface_ownership` CTest contract covers host-layer rejection and standalone layer/state restoration; it runs only on macOS. A macOS CI job is not enabled yet, so the arm64/x86_64 builds and `macos_window_smoke` are validated manually for now. The Dawn macOS archives are pinned with verified SHA-256 values (see above); the remaining CI work is to add separate arm64 and x86_64 compile jobs that run `macos_window_smoke` with them.
 
 ## Installing to link from another app
 
