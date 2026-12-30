@@ -37,8 +37,7 @@ que cambian en cada tick a 60 Hz y fuerzan rebuild/layout real.
 
 > Fecha de la corrida: 19 de diciembre de 2026. Las cifras son relativas a
 > este entorno concreto; no deben extrapolarse como valores universales.
-> Los datos crudos están en `/tmp/opencode/bench_deep_gpui_results.json` y
-> `/tmp/opencode/bench_deep_gpui_verify.json`.
+> Las mediciones se tomaron localmente en esta sesión con un harness de benchmark.
 
 ## Resumen ejecutivo
 
@@ -336,13 +335,13 @@ y GPUI (True); CPU mediana de la verificación
 - **Layout y animación:** en cada tick se incrementa `frame`; cambian los gaps de los contenedores binarios, los pesos `grow` 5↔6 de los hijos y el ancho de la barra de progreso (`progress` 0–100%) de las 32 hojas; además rotan 4 hojas activas por tick (`i % 8 == frame % 8`) cuyo texto `Lnnn vvv` avanza con `value += 1 + i%7` (las demás conservan su valor hasta que les toca). BamboUI lo hace con `request_repaint()` normal (rebuild + layout completo, sin `request_paint` ni updates paint-only); egui reconstruye su árbol inmediato con Uis/Frames/Labels/ProgressBar; iced aplica diff a su árbol de widgets; GPUI regenera sus `Div`; Rune reconstruye sus `El`. Las fórmulas de datos y colores son idénticas, pero los motores de layout/pintado y las fuentes difieren.
 - **Ajuste de la escena (de 64 a 32 hojas):** antes de fijar la escena final se probó una variante de 64 hojas / 703 nodos con las 64 hojas cambiando texto en cada tick. BamboUI y egui sostenían ~60 fps, pero en esta i3-3240/HD2500 las apps idiomáticas de Rune/iced/GPUI quedaban muy por debajo de 60 fps en pruebas exploratorias (Rune ~10 fps por shaping de 64 textos dinámicos y bordes redondeados; iced/GPUI ~25 fps). Se redujo la ramificación a 32 hojas / 383 nodos (misma profundidad 12) y se limitó el cambio de texto a 4 hojas activas por tick (todas las barras de progreso, gaps y pesos grow siguen cambiando cada tick). La escena reportada en este documento es la de 383 nodos; no se debe leer como que el árbol de 703 nodos corre a 60 fps en todas las librerías.
 - **Caché caliente:** los datos son warm start (shaders/pipelines y caché de fuentes calientes). La primera apertura en frío puede ser más lenta. Las tablas usan 5 corridas de arranque y muestras posteriores en régimen.
-- **Carga de fondo y PSS compartido:** el escritorio tenía Xorg, Mutter y aplicaciones de fondo (Spotify, Discord, rustcord); el `loadavg` fue 1,26, 3,15, 5,51 al inicio y 1,95, 2,88, 5,17 al final (1/5/15 min: 1,26/3,15/5,51 → 1,95/2,88/5,17). Cada script `bench_deep_gpui.py` midió BamboUI y GPUI de forma secuencial dentro de la misma sesión; los scripts de las 4 librerías se ejecutaron uno a uno, nunca en paralelo. No se usó `taskset` ni entorno aislado. No mezcles PSS absolutos entre sesiones; dentro de cada par la comparación es válida.
+- **Carga de fondo y PSS compartido:** el escritorio tenía Xorg, Mutter y aplicaciones de fondo (Spotify, Discord, rustcord); el `loadavg` fue 1,26, 3,15, 5,51 al inicio y 1,95, 2,88, 5,17 al final (1/5/15 min: 1,26/3,15/5,51 → 1,95/2,88/5,17). Cada script de benchmark midió BamboUI y GPUI de forma secuencial dentro de la misma sesión; los scripts de las 4 librerías se ejecutaron uno a uno, nunca en paralelo. No se usó `taskset` ni entorno aislado. No mezcles PSS absolutos entre sesiones; dentro de cada par la comparación es válida.
 - **Backend y APIs distintas:** Vulkan vía `wgpu` en GPUI; Dawn/WebGPU sobre Vulkan en BamboUI. Esto afecta CPU/GPU/RAM y FPS; no todo se puede atribuir al framework de UI.
 - **Backend:** ambos usan Vulkan hardware; BamboUI vía Dawn/WebGPU y GPUI vía `wgpu`. La escena de GPUI se reconstruye con su modelo de elementos `div` y el mismo temporizador asíncrono de 60 Hz que las demás apps.
 - **Tipografía:** BamboUI renderiza con Inter embebida y pesos reales; GPUI usa la fuente del sistema con `FontWeight` (BOLD/SEMIBOLD). La escena coincide en contenido, layout, colores y fórmulas, pero no es una comparación píxel a píxel del mismo rasterizador de texto.
 - **GPUI release con debuginfo:** el binario incluye debug info del perfil release; eso aumenta páginas de archivo mapeadas y puede afectar `RssFile`/`Private_Clean`.
 - **Árbol GPUI:** la escena usa `flex_grow` en los hijos de los contenedores binarios y `h_full`/`w_full` en el eje cruzado, replicando el mismo reparto que el resto de apps; el layout corre en el motor Taffy de GPUI. Los nodos transparentes de niveles no múltiplos de 3 no pintan borde/fondo.
-- **Verificación de animación y FPS:** `verify_deep_gpui.py` comprobó capturas idle idénticas al inicio/final (12 s) y tres capturas animadas separadas ~1 s; además ejecutó una corrida de 6 s con `BENCH_ANIM=1 BENCH_FPS=1`, descartó la primera muestra (calentamiento) y reportó la mediana del resto. El contador de frame visible en las capturas avanza en ambas apps. Las cifras de CPU son estables en las dos muestras de 5 s y en la traza de 12 s, con la variación de `loadavg` indicada.
+- **Verificación de animación y FPS:** el script de verificación comprobó capturas idle idénticas al inicio/final (12 s) y tres capturas animadas separadas ~1 s; además ejecutó una corrida de 6 s con `BENCH_ANIM=1 BENCH_FPS=1`, descartó la primera muestra (calentamiento) y reportó la mediana del resto. El contador de frame visible en las capturas avanza en ambas apps. Las cifras de CPU son estables en las dos muestras de 5 s y en la traza de 12 s, con la variación de `loadavg` indicada.
 - **Memoria y CPU instantáneas:** las cifras son muestras de régimen; se incluyen dos corridas animadas y dos en reposo, con la variación entre corridas reportada arriba. No hay interacción de usuario ni contenido externo.
 - **VRAM:** no se midió memoria de GPU dedicada por proceso; en esta máquina Intel integrada no hay una métrica tipo `nvidia-smi`. El coste del driver que vive en buffers mapeados está dentro de RSS/PSS (parte puede quedar fuera en drivers GL).
 - **Renders distintos:** BamboUI y GPUI tienen modelos de pintado, rasterizadores y runtimes distintos; esta comparativa mide el coste de la misma app en cada motor, no afirma cuál es universalmente mejor.
@@ -364,17 +363,12 @@ cd /home/julian/Documentos/Proyectos/gpui
 cargo build --release -p gpui --example deep_tree_bench
 BENCH_ANIM=1 ./target/release/examples/deep_tree_bench
 BENCH_ANIM=0 ./target/release/examples/deep_tree_bench
-
-# Benchmarks y verificación (secuenciales, uno por lib)
-python3 /tmp/opencode/bench_deep_gpui.py
-python3 /tmp/opencode/verify_deep_gpui.py
 ```
 
 El ejemplo vive en `crates/gpui/examples/deep_tree_bench.rs` y se registró como `[[example]]` en `crates/gpui/Cargo.toml` (no toca el core de GPUI). Si la distribución no trae el enlace de desarrollo de `libxkbcommon-x11`, el crate `xkbcommon` necesita poder enlazar `libxkbcommon-x11.so` (por ejemplo con un symlink local hacia `libxkbcommon-x11.so.0` y `RUSTFLAGS="-L native=<ruta>"`).
 
-Los datos crudos de esta corrida están en
-`/tmp/opencode/bench_deep_gpui_results.json` y
-`/tmp/opencode/bench_deep_gpui_verify.json`. Los scripts se ejecutaron de
+Las corridas automatizadas de medición y verificación usaron un harness de
+benchmark local (no incluido en este repositorio). Los scripts se ejecutaron de
 forma secuencial (nunca en paralelo).
 
 ## Ver también

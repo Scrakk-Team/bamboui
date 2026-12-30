@@ -37,8 +37,7 @@ that change on every tick at 60 Hz and force real rebuild/layout.
 
 > Run date: December 19, 2026. Figures are relative to
 > this specific environment; they must not be extrapolated as universal values.
-> Raw data is in `/tmp/opencode/bench_deep_egui_results.json` and
-> `/tmp/opencode/bench_deep_egui_verify.json`.
+> Measurements were taken locally in this session with a benchmark harness.
 
 ## Executive summary
 
@@ -333,12 +332,12 @@ and egui (True); median verification CPU
 - **Layout and animation:** every tick increments `frame`; binary container gaps, children's `grow` weights 5↔6, and the progress bar width (`progress` 0–100%) of all 32 leaves change; additionally 4 active leaves rotate per tick (`i % 8 == frame % 8`) whose `Lnnn vvv` text advances with `value += 1 + i%7` (the others keep their value until their turn). BamboUI does it with normal `request_repaint()` (rebuild + full layout, without `request_paint` or paint-only updates); egui rebuilds its immediate tree with Uis/Frames/Labels/ProgressBar; iced diffs its widget tree; GPUI regenerates its `Div`s; Rune rebuilds its `El`s. Data formulas and colors are identical, but layout/paint engines and fonts differ.
 - **Scene adjustment (from 64 to 32 leaves):** before fixing the final scene, a 64-leaf / 703-node variant was tried with all 64 leaves changing text every tick. BamboUI and egui sustained ~60 fps, but on this i3-3240/HD2500 the idiomatic Rune/iced/GPUI apps fell well below 60 fps in exploratory tests (Rune ~10 fps due to shaping 64 dynamic texts and rounded borders; iced/GPUI ~25 fps). Branching was reduced to 32 leaves / 383 nodes (same depth 12) and text changes limited to 4 active leaves per tick (all progress bars, gaps, and grow weights still change each tick). The scene reported in this document is the 383-node one; it must not be read as the 703-node tree running at 60 fps in all libraries.
 - **Warm cache:** data is warm start (warm shaders/pipelines and font cache). First cold open can be slower. Tables use 5 startup runs and later steady-state samples.
-- **Background load and shared PSS:** the desktop ran Xorg, Mutter, and background apps (Spotify, Discord, rustcord); `loadavg` was 3.16, 6.89, 7.38 at start and 2.43, 5.64, 6.88 at end (1/5/15 min: 3.16/6.89/7.38 → 2.43/5.64/6.88). Each `bench_deep_egui.py` script measured BamboUI and egui sequentially within the same session; scripts for the 4 libraries ran one at a time, never in parallel. No `taskset` or isolated environment was used. Do not mix absolute PSS between sessions; within each pair the comparison is valid.
+- **Background load and shared PSS:** the desktop ran Xorg, Mutter, and background apps (Spotify, Discord, rustcord); `loadavg` was 3.16, 6.89, 7.38 at start and 2.43, 5.64, 6.88 at end (1/5/15 min: 3.16/6.89/7.38 → 2.43/5.64/6.88). Each benchmark script measured BamboUI and egui sequentially within the same session; scripts for the 4 libraries ran one at a time, never in parallel. No `taskset` or isolated environment was used. Do not mix absolute PSS between sessions; within each pair the comparison is valid.
 - **Different backends and APIs:** Vulkan via `wgpu` 30 in egui/eframe (with `Backends::VULKAN` and `ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` for Ivy Bridge); Dawn/WebGPU on Vulkan in BamboUI. This affects CPU/GPU/RAM and FPS; not everything can be attributed to the UI framework.
 - **Backend chosen in egui:** `eframe` with the default `wgpu` renderer. On this GPU, `wgpu` hides Ivy Bridge's Vulkan adapter because Mesa `hasvk` declares `conformanceVersion 0.0.0.0`; without extra configuration it would fall back to OpenGL or llvmpipe (software Vulkan). The app forces `Backends::VULKAN` and `InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` in `examples/deep_tree_bench/src/main.rs` to use the same Vulkan hardware as BamboUI (Intel HD Graphics 2500, Mesa 25.2.8). Startup logs show `BENCH_BACKEND` with the Intel Vulkan adapter.
 - **Typography:** BamboUI renders with embedded Inter and real weights; egui uses its default embedded proportional font (Ubuntu-Light) plus system fallback. In egui 0.38 `FontId` has no weight axis, so `strong`/`semibold` styles are approximated with egui's text style. The scene matches in content, data, colors, geometry, and formulas, but it is not a pixel-by-pixel rasterizer comparison.
 - **Layout in egui:** egui has no per-widget weighted `flex-grow` distribution equivalent to CSS/Taffy; the app creates child Uis with `allocate_ui_with_layout` and computes child sizes from available area and the same 5/6 weights and 2–4 px gaps as the other apps. It is still a real egui Uis/Frames/labels tree, but not the same layout engine as BamboUI/GPUI/Rune/iced.
-- **Animation and FPS verification:** `verify_deep_egui.py` checked identical idle captures at start/end (12 s) and three animated captures ~1 s apart; it also ran a 6 s run with `BENCH_ANIM=1 BENCH_FPS=1`, discarded the first sample (warm-up), and reported the median of the rest. The visible frame counter in captures advances in both apps. CPU figures are stable in both 5 s samples and in the 12 s trace, with the `loadavg` variation noted.
+- **Animation and FPS verification:** the verification script checked identical idle captures at start/end (12 s) and three animated captures ~1 s apart; it also ran a 6 s run with `BENCH_ANIM=1 BENCH_FPS=1`, discarded the first sample (warm-up), and reported the median of the rest. The visible frame counter in captures advances in both apps. CPU figures are stable in both 5 s samples and in the 12 s trace, with the `loadavg` variation noted.
 - **Instantaneous memory and CPU:** figures are steady-state samples; two animated runs and two idle runs are included, with variation between runs reported above. There is no user interaction or external content.
 - **VRAM:** dedicated GPU memory per process was not measured; on this integrated Intel machine there is no `nvidia-smi`-style metric. Driver cost living in mapped buffers is inside RSS/PSS (part may be outside in GL drivers).
 - **Different renderers:** BamboUI and egui have different painting models, rasterizers, and runtimes; this comparison measures the cost of the same app in each engine, not a claim about which is universally better.
@@ -360,18 +359,13 @@ cd /home/julian/Documentos/Proyectos/egui
 cargo build --release -p egui_deep_tree_bench
 BENCH_ANIM=1 ./target/release/egui_deep_tree_bench
 BENCH_ANIM=0 ./target/release/egui_deep_tree_bench
-
-# Benchmarks y verificación (secuenciales, uno por lib)
-python3 /tmp/opencode/bench_deep_egui.py
-python3 /tmp/opencode/verify_deep_egui.py
 ```
 
 The egui crate lives in `examples/deep_tree_bench/` inside the repo `https://github.com/emilk/egui.git` (does not touch its core). It uses the repo's `rust-toolchain` (1.95.0) and `eframe` with default features; the app configures `wgpu` with Vulkan backend and `ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` in `examples/deep_tree_bench/src/main.rs` for this GPU.
 
-Raw data from this run is in
-`/tmp/opencode/bench_deep_egui_results.json` and
-`/tmp/opencode/bench_deep_egui_verify.json`. Scripts ran
-sequentially (never in parallel).
+The automated measurement and verification runs used a local benchmark
+harness (not committed to this repository). Scripts ran sequentially (never
+in parallel).
 
 ## See also
 

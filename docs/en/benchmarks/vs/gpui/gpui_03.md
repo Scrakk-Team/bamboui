@@ -37,8 +37,7 @@ that change on every tick at 60 Hz and force real rebuild/layout.
 
 > Run date: December 19, 2026. Figures are relative to
 > this specific environment; they must not be extrapolated as universal values.
-> Raw data is in `/tmp/opencode/bench_deep_gpui_results.json` and
-> `/tmp/opencode/bench_deep_gpui_verify.json`.
+> Measurements were taken locally in this session with a benchmark harness.
 
 ## Executive summary
 
@@ -333,13 +332,13 @@ and GPUI (True); median verification CPU
 - **Layout and animation:** every tick increments `frame`; binary container gaps, children's `grow` weights 5↔6, and the progress bar width (`progress` 0–100%) of all 32 leaves change; additionally 4 active leaves rotate per tick (`i % 8 == frame % 8`) whose `Lnnn vvv` text advances with `value += 1 + i%7` (the others keep their value until their turn). BamboUI does it with normal `request_repaint()` (rebuild + full layout, without `request_paint` or paint-only updates); egui rebuilds its immediate tree with Uis/Frames/Labels/ProgressBar; iced diffs its widget tree; GPUI regenerates its `Div`s; Rune rebuilds its `El`s. Data formulas and colors are identical, but layout/paint engines and fonts differ.
 - **Scene adjustment (from 64 to 32 leaves):** before fixing the final scene, a 64-leaf / 703-node variant was tried with all 64 leaves changing text every tick. BamboUI and egui sustained ~60 fps, but on this i3-3240/HD2500 the idiomatic Rune/iced/GPUI apps fell well below 60 fps in exploratory tests (Rune ~10 fps due to shaping 64 dynamic texts and rounded borders; iced/GPUI ~25 fps). Branching was reduced to 32 leaves / 383 nodes (same depth 12) and text changes limited to 4 active leaves per tick (all progress bars, gaps, and grow weights still change each tick). The scene reported in this document is the 383-node one; it must not be read as the 703-node tree running at 60 fps in all libraries.
 - **Warm cache:** data is warm start (warm shaders/pipelines and font cache). First cold open can be slower. Tables use 5 startup runs and later steady-state samples.
-- **Background load and shared PSS:** the desktop ran Xorg, Mutter, and background apps (Spotify, Discord, rustcord); `loadavg` was 1.26, 3.15, 5.51 at start and 1.95, 2.88, 5.17 at end (1/5/15 min: 1.26/3.15/5.51 → 1.95/2.88/5.17). Each `bench_deep_gpui.py` script measured BamboUI and GPUI sequentially within the same session; scripts for the 4 libraries ran one at a time, never in parallel. No `taskset` or isolated environment was used. Do not mix absolute PSS between sessions; within each pair the comparison is valid.
+- **Background load and shared PSS:** the desktop ran Xorg, Mutter, and background apps (Spotify, Discord, rustcord); `loadavg` was 1.26, 3.15, 5.51 at start and 1.95, 2.88, 5.17 at end (1/5/15 min: 1.26/3.15/5.51 → 1.95/2.88/5.17). Each benchmark script measured BamboUI and GPUI sequentially within the same session; scripts for the 4 libraries ran one at a time, never in parallel. No `taskset` or isolated environment was used. Do not mix absolute PSS between sessions; within each pair the comparison is valid.
 - **Different backends and APIs:** Vulkan via `wgpu` in GPUI; Dawn/WebGPU on Vulkan in BamboUI. This affects CPU/GPU/RAM and FPS; not everything can be attributed to the UI framework.
 - **Backend:** both use hardware Vulkan; BamboUI via Dawn/WebGPU and GPUI via `wgpu`. GPUI's scene is reconstructed with its `div` element model and the same asynchronous 60 Hz timer as the other apps.
 - **Typography:** BamboUI renders with embedded Inter and real weights; GPUI uses the system font with `FontWeight` (BOLD/SEMIBOLD). The scene matches in content, layout, colors, and formulas, but it is not a pixel-by-pixel comparison of the same text rasterizer.
 - **GPUI release with debuginfo:** the binary includes debug info from the release profile; that increases mapped file pages and can affect `RssFile`/`Private_Clean`.
 - **GPUI tree:** the scene uses `flex_grow` on binary container children and `h_full`/`w_full` on the cross axis, replicating the same distribution as the other apps; layout runs in GPUI's Taffy engine. Transparent nodes on levels not multiples of 3 paint no border/background.
-- **Animation and FPS verification:** `verify_deep_gpui.py` checked identical idle captures at start/end (12 s) and three animated captures ~1 s apart; it also ran a 6 s run with `BENCH_ANIM=1 BENCH_FPS=1`, discarded the first sample (warm-up), and reported the median of the rest. The visible frame counter in captures advances in both apps. CPU figures are stable in both 5 s samples and in the 12 s trace, with the `loadavg` variation noted.
+- **Animation and FPS verification:** the verification script checked identical idle captures at start/end (12 s) and three animated captures ~1 s apart; it also ran a 6 s run with `BENCH_ANIM=1 BENCH_FPS=1`, discarded the first sample (warm-up), and reported the median of the rest. The visible frame counter in captures advances in both apps. CPU figures are stable in both 5 s samples and in the 12 s trace, with the `loadavg` variation noted.
 - **Instantaneous memory and CPU:** figures are steady-state samples; two animated runs and two idle runs are included, with variation between runs reported above. There is no user interaction or external content.
 - **VRAM:** dedicated GPU memory per process was not measured; on this integrated Intel machine there is no `nvidia-smi`-style metric. Driver cost living in mapped buffers is inside RSS/PSS (part may be outside in GL drivers).
 - **Different renderers:** BamboUI and GPUI have different painting models, rasterizers, and runtimes; this comparison measures the cost of the same app in each engine, not a claim about which is universally better.
@@ -360,18 +359,13 @@ cd /home/julian/Documentos/Proyectos/gpui
 cargo build --release -p gpui --example deep_tree_bench
 BENCH_ANIM=1 ./target/release/examples/deep_tree_bench
 BENCH_ANIM=0 ./target/release/examples/deep_tree_bench
-
-# Benchmarks y verificación (secuenciales, uno por lib)
-python3 /tmp/opencode/bench_deep_gpui.py
-python3 /tmp/opencode/verify_deep_gpui.py
 ```
 
 The example lives in `crates/gpui/examples/deep_tree_bench.rs` and was registered as `[[example]]` in `crates/gpui/Cargo.toml` (does not touch GPUI core). If the distribution does not provide the development symlink for `libxkbcommon-x11`, the `xkbcommon` crate needs to link `libxkbcommon-x11.so` (for example with a local symlink to `libxkbcommon-x11.so.0` and `RUSTFLAGS="-L native=<path>"`).
 
-Raw data from this run is in
-`/tmp/opencode/bench_deep_gpui_results.json` and
-`/tmp/opencode/bench_deep_gpui_verify.json`. Scripts ran
-sequentially (never in parallel).
+The automated measurement and verification runs used a local benchmark
+harness (not committed to this repository). Scripts ran sequentially (never
+in parallel).
 
 ## See also
 

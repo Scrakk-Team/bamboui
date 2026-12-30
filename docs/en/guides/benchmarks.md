@@ -243,21 +243,21 @@ Honest reading:
   load (not a single rebuild with a stable scene). The comparison
   against iced and scene details are in
   [BamboUI vs iced — v4](../benchmarks/vs/iced/iced_04.md); the
-  v4 default/legacy numbers come from `/tmp/opencode/bench_final_auto.json`,
-  the deep static manual ones from `/tmp/opencode/bench_baseline/results.json`,
-  and the flat manual ones from the historical v2 page
+  v4 default/legacy numbers come from the local v4 benchmark run described on
+  that page, the deep static manual ones from the historical local baseline
+  measurement, and the flat manual ones from the historical v2 page
   [BamboUI vs iced (v2)](../benchmarks/vs/iced/iced_02.md). Columns from different scenes are not mixed: the dynamic v3 tree (animated gaps/weights) is
   another load and is measured separately (BamboUI ~28–32% versus iced ~12–13.8%).
 
-The v1/v2/v3 pages and their JSON stay as unmodified history. The
+The v1/v2/v3 pages stay as unmodified history. The
 summary of the three modes by scene is also in
 [BamboUI v4: three modes and scenes](../benchmarks/v4-modos.md).
 
-> **Final branch verification** (current build,
-> `/tmp/opencode/bench_v4_final_verify.json`): `random_bench` default
+> **Final branch verification** (current build, local verification run):
+> `random_bench` default
 > 13.4–13.8% CPU (`BAMBOO_PARTIAL=0`: 14.4%), legacy 23.0%, idle 0.2%;
 > `deep_tree_bench` default 16.2–16.6%, legacy 30.4%, idle 0.0%. The
-> difference from `bench_final_auto.json` (14.0–14.2% and 14.8–15.3%) is
+> difference from the local v4 run (14.0–14.2% and 14.8–15.3%) is
 > background load variation on this machine; the fair comparison with iced
 > on a stable scene (same session) is in
 > [BamboUI vs iced — v4](../benchmarks/vs/iced/iced_04.md) and gave 15.6/14.8%

@@ -246,22 +246,22 @@ Lectura honesta:
   dinámica de control (no un solo-rebuild con escena estable). La comparativa
   contra iced y los detalles de escena están en
   [BamboUI vs iced — v4](../benchmarks/vs/iced/iced_04.md); las
-  cifras v4 de default/legacy salen de `/tmp/opencode/bench_final_auto.json`,
-  las del estático profundo manual de `/tmp/opencode/bench_baseline/results.json`,
-  y las de la plana manual de la página histórica v2
+  cifras v4 de default/legacy salen de la corrida local de benchmarks descrita
+  en esa página, las del estático profundo manual de la medición base local
+  histórica, y las de la plana manual de la página histórica v2
   [BamboUI vs iced (v2)](../benchmarks/vs/iced/iced_02.md). No se mezclan
   columnas de escenas distintas: el árbol dinámico v3 (gaps/pesos animados) es
   otra carga y se mide aparte (BamboUI ~28–32 % frente a iced ~12–13,8 %).
 
-Las páginas v1/v2/v3 y sus JSON quedan como histórico sin modificar. El
+Las páginas v1/v2/v3 quedan como histórico sin modificar. El
 resumen de los tres modos por escena está también en
 [BamboUI v4: tres modos y escenas](../benchmarks/v4-modos.md).
 
-> **Verificación final de la rama** (build actual,
-> `/tmp/opencode/bench_v4_final_verify.json`): `random_bench` default
+> **Verificación final de la rama** (build actual, verificación local):
+> `random_bench` default
 > 13,4–13,8 % CPU (`BAMBOO_PARTIAL=0`: 14,4 %), legacy 23,0 %, idle 0,2 %;
 > `deep_tree_bench` default 16,2–16,6 %, legacy 30,4 %, idle 0,0 %. La
-> diferencia con `bench_final_auto.json` (14,0–14,2 % y 14,8–15,3 %) es
+> diferencia con la corrida v4 local (14,0–14,2 % y 14,8–15,3 %) es
 > variación de carga de fondo en esta máquina; la comparación justa con iced
 > en escena estable (misma sesión) está en
 > [BamboUI vs iced — v4](../benchmarks/vs/iced/iced_04.md) y dio 15,6/14,8 %

@@ -40,7 +40,7 @@ animación continua a 60 Hz, que es lo que percibe el usuario.
 > Esta corrida repite la comparativa después de que BamboUI limitara en Linux
 > el loader Vulkan a los ICD que corresponden a la GPU que conduce la pantalla
 > (ver [Selección de ICD Vulkan en BamboUI](#selección-de-icd-vulkan-en-bamboui)).
-> Los datos anteriores a ese cambio están en `/tmp/opencode/bench_iced_results.pre-icd.json` y en el historial del documento.
+> Los datos anteriores a ese cambio están en el historial del documento.
 
 ## Resumen ejecutivo
 
@@ -540,10 +540,9 @@ El crate de iced vive en `examples/random_bench/` dentro del repo
 `https://github.com/iced-rs/iced.git` (no toca el core de iced). Usa las
 features por defecto más `advanced`, `canvas` y `tokio`. El backend GL
 hardware (`Backend::Hardware(Api::OpenGL)`) está configurado en
-`examples/random_bench/src/main.rs`. Los datos crudos de esta corrida están en
-`/tmp/opencode/bench_iced_results.json` y
-`/tmp/opencode/bench_iced_verify.json`; los de la corrida anterior (loader
-completo) en `/tmp/opencode/bench_iced_results.pre-icd.json`.
+`examples/random_bench/src/main.rs`. Todas las cifras (esta corrida y la
+anterior con el loader completo) se midieron localmente con un harness de
+benchmark no incluido en este repositorio.
 
 ## Ver también
 

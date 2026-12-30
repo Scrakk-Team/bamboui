@@ -40,7 +40,7 @@ keeping alive a dashboard scene with cards, text, bars, and continuous
 > This run repeats the comparison after BamboUI restricted on Linux
 > the Vulkan loader to the ICDs corresponding to the GPU driving the screen
 > (see [Vulkan ICD selection in BamboUI](#vulkan-icd-selection-in-bamboui)).
-> Data before that change is in `/tmp/opencode/bench_egui_results.pre-icd.json` and in the document history.
+> Data before that change is in the document history.
 
 ## Executive summary
 
@@ -494,10 +494,9 @@ The egui crate lives in `examples/random_bench/` inside the repo
 `https://github.com/emilk/egui.git` (does not touch its core). It uses the repo's `rust-toolchain`
 (1.95.0) and `eframe` with default features; the app configures
 `wgpu` with Vulkan backend and `ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` in
-`examples/random_bench/src/main.rs` for this GPU. Raw data from this run is in
-`/tmp/opencode/bench_egui_results.json` and
-`/tmp/opencode/bench_egui_verify.json`; data from the previous run (full
-loader) is in `/tmp/opencode/bench_egui_results.pre-icd.json`.
+`examples/random_bench/src/main.rs` for this GPU. All figures (this run and the previous
+run with the full loader) were measured locally with a benchmark harness not
+committed to this repository.
 
 ## See also
 

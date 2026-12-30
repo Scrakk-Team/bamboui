@@ -41,8 +41,7 @@ keeping alive a dashboard scene with cards, text, bars, and continuous
 > This run repeats the comparison after BamboUI restricted on Linux
 > the Vulkan loader to the ICDs corresponding to the GPU driving the screen
 > (see [Vulkan ICD selection in BamboUI](#vulkan-icd-selection-in-bamboui)).
-> Data before that change is in the document history and in
-> `/tmp/opencode/bench_rune_results.pre-icd.json`.
+> Data before that change is in the document history.
 
 ## Executive summary
 
@@ -512,10 +511,9 @@ The Rune crate lives in `examples/random_bench/` inside the repo
 workspace; does not touch Rune core). It uses `rust-toolchain.toml` (1.99.1), Rune's
 default features, and sets `CpuFirst::Off` in
 `examples/random_bench/src/main.rs` for direct GPU rendering. `RUNE_GPU_LOG=1`
-shows the chosen Vulkan adapter. Raw data from this run is in
-`/tmp/opencode/bench_rune_results.json` and `/tmp/opencode/bench_rune_verify.json`;
-data from the previous run (full loader) is in
-`/tmp/opencode/bench_rune_results.pre-icd.json`.
+shows the chosen Vulkan adapter. All figures (this run and the previous run
+with the full loader) were measured locally with a benchmark harness not
+committed to this repository.
 
 ## See also
 

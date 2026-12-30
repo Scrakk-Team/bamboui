@@ -37,8 +37,7 @@ que cambian en cada tick a 60 Hz y fuerzan rebuild/layout real.
 
 > Fecha de la corrida: 19 de diciembre de 2026. Las cifras son relativas a
 > este entorno concreto; no deben extrapolarse como valores universales.
-> Los datos crudos están en `/tmp/opencode/bench_deep_rune_results.json` y
-> `/tmp/opencode/bench_deep_rune_verify.json`.
+> Las mediciones se tomaron localmente en esta sesión con un harness de benchmark.
 
 ## Resumen ejecutivo
 
@@ -336,13 +335,13 @@ y Rune (True); CPU mediana de la verificación
 - **Layout y animación:** en cada tick se incrementa `frame`; cambian los gaps de los contenedores binarios, los pesos `grow` 5↔6 de los hijos y el ancho de la barra de progreso (`progress` 0–100%) de las 32 hojas; además rotan 4 hojas activas por tick (`i % 8 == frame % 8`) cuyo texto `Lnnn vvv` avanza con `value += 1 + i%7` (las demás conservan su valor hasta que les toca). BamboUI lo hace con `request_repaint()` normal (rebuild + layout completo, sin `request_paint` ni updates paint-only); egui reconstruye su árbol inmediato con Uis/Frames/Labels/ProgressBar; iced aplica diff a su árbol de widgets; GPUI regenera sus `Div`; Rune reconstruye sus `El`. Las fórmulas de datos y colores son idénticas, pero los motores de layout/pintado y las fuentes difieren.
 - **Ajuste de la escena (de 64 a 32 hojas):** antes de fijar la escena final se probó una variante de 64 hojas / 703 nodos con las 64 hojas cambiando texto en cada tick. BamboUI y egui sostenían ~60 fps, pero en esta i3-3240/HD2500 las apps idiomáticas de Rune/iced/GPUI quedaban muy por debajo de 60 fps en pruebas exploratorias (Rune ~10 fps por shaping de 64 textos dinámicos y bordes redondeados; iced/GPUI ~25 fps). Se redujo la ramificación a 32 hojas / 383 nodos (misma profundidad 12) y se limitó el cambio de texto a 4 hojas activas por tick (todas las barras de progreso, gaps y pesos grow siguen cambiando cada tick). La escena reportada en este documento es la de 383 nodos; no se debe leer como que el árbol de 703 nodos corre a 60 fps en todas las librerías.
 - **Caché caliente:** los datos son warm start (shaders/pipelines y caché de fuentes calientes). La primera apertura en frío puede ser más lenta. Las tablas usan 5 corridas de arranque y muestras posteriores en régimen.
-- **Carga de fondo y PSS compartido:** el escritorio tenía Xorg, Mutter y aplicaciones de fondo (Spotify, Discord, rustcord); el `loadavg` fue 1,66, 2,60, 4,87 al inicio y 2,27, 2,56, 4,61 al final (1/5/15 min: 1,66/2,60/4,87 → 2,27/2,56/4,61). Cada script `bench_deep_rune.py` midió BamboUI y Rune de forma secuencial dentro de la misma sesión; los scripts de las 4 librerías se ejecutaron uno a uno, nunca en paralelo. No se usó `taskset` ni entorno aislado. No mezcles PSS absolutos entre sesiones; dentro de cada par la comparación es válida.
+- **Carga de fondo y PSS compartido:** el escritorio tenía Xorg, Mutter y aplicaciones de fondo (Spotify, Discord, rustcord); el `loadavg` fue 1,66, 2,60, 4,87 al inicio y 2,27, 2,56, 4,61 al final (1/5/15 min: 1,66/2,60/4,87 → 2,27/2,56/4,61). Cada script de benchmark midió BamboUI y Rune de forma secuencial dentro de la misma sesión; los scripts de las 4 librerías se ejecutaron uno a uno, nunca en paralelo. No se usó `taskset` ni entorno aislado. No mezcles PSS absolutos entre sesiones; dentro de cada par la comparación es válida.
 - **Backend y APIs distintas:** Vulkan vía `wgpu`/Vulkan hardware en Rune (`CpuFirst::Off`); Dawn/WebGPU sobre Vulkan en BamboUI. Esto afecta CPU/GPU/RAM y FPS; no todo se puede atribuir al framework de UI.
 - **Backend elegido en Rune:** Rune usa su propio runtime sobre `wgpu`/Vulkan en Linux y reintenta con `ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` cuando el adaptador conforme no aparece; en esta máquina eligió el hardware Intel HD Graphics 2500 (IVB GT1) por Vulkan. Se configuró `CpuFirst::Off` explícitamente para comparar ambos motores con render GPU directo; un Rune por defecto en Linux abre antes la ventana con `CpuPainter` y hace handover a GPU en segundo plano.
 - **Tipografía:** BamboUI usa Inter embebida con pesos reales (regular/medium/semibold/bold). Rune también embebe Inter por defecto (Regular/Medium/SemiBold) y usa pesos 400/500/600/700; el 700 se resuelve con la variante más cercana. La altura de línea por defecto de Rune es 1,25× el tamaño. La escena coincide en contenido, datos, colores, layout y fórmulas, pero el rasterizado de glifos no es idéntico píxel a píxel.
 - **Rune es pre-release:** se midió la rama `dev` (versión 0.0.1); el proyecto no publica aún una release estable y recomienda fijar revs de `dev`. Los resultados pueden cambiar entre commits. Se usaron las features default de Rune y su perfil release (`opt-level = "s"`, `lto = "thin"`, `strip = "symbols"`).
 - **`CpuFirst::Off` en Rune:** por defecto Rune en Linux puede abrir ventanas con `CpuPainter` y entregar a la GPU después; se forzó `CpuFirst::Off` para medir el primer frame y el render directamente en GPU contra BamboUI.
-- **Verificación de animación y FPS:** `verify_deep_rune.py` comprobó capturas idle idénticas al inicio/final (12 s) y tres capturas animadas separadas ~1 s; además ejecutó una corrida de 6 s con `BENCH_ANIM=1 BENCH_FPS=1`, descartó la primera muestra (calentamiento) y reportó la mediana del resto. El contador de frame visible en las capturas avanza en ambas apps. Las cifras de CPU son estables en las dos muestras de 5 s y en la traza de 12 s, con la variación de `loadavg` indicada.
+- **Verificación de animación y FPS:** el script de verificación comprobó capturas idle idénticas al inicio/final (12 s) y tres capturas animadas separadas ~1 s; además ejecutó una corrida de 6 s con `BENCH_ANIM=1 BENCH_FPS=1`, descartó la primera muestra (calentamiento) y reportó la mediana del resto. El contador de frame visible en las capturas avanza en ambas apps. Las cifras de CPU son estables en las dos muestras de 5 s y en la traza de 12 s, con la variación de `loadavg` indicada.
 - **Memoria y CPU instantáneas:** las cifras son muestras de régimen; se incluyen dos corridas animadas y dos en reposo, con la variación entre corridas reportada arriba. No hay interacción de usuario ni contenido externo.
 - **VRAM:** no se midió memoria de GPU dedicada por proceso; en esta máquina Intel integrada no hay una métrica tipo `nvidia-smi`. El coste del driver que vive en buffers mapeados está dentro de RSS/PSS (parte puede quedar fuera en drivers GL).
 - **Renders distintos:** BamboUI y Rune tienen modelos de pintado, rasterizadores y runtimes distintos; esta comparativa mide el coste de la misma app en cada motor, no afirma cuál es universalmente mejor.
@@ -364,17 +363,12 @@ cd /home/julian/Documentos/Proyectos/rune
 cargo build --release -p rune_deep_tree_bench
 BENCH_ANIM=1 ./target/release/rune_deep_tree_bench
 BENCH_ANIM=0 ./target/release/rune_deep_tree_bench
-
-# Benchmarks y verificación (secuenciales, uno por lib)
-python3 /tmp/opencode/bench_deep_rune.py
-python3 /tmp/opencode/verify_deep_rune.py
 ```
 
 El crate de Rune vive en `examples/deep_tree_bench/` dentro del repo `https://github.com/anomalyco/rune.git` (crate de ejemplo añadido al workspace; no toca el core de Rune). Usa `rust-toolchain.toml`, las features default de Rune y configura `CpuFirst::Off` en `examples/deep_tree_bench/src/main.rs`. `RUNE_GPU_LOG=1` muestra el adaptador Vulkan elegido.
 
-Los datos crudos de esta corrida están en
-`/tmp/opencode/bench_deep_rune_results.json` y
-`/tmp/opencode/bench_deep_rune_verify.json`. Los scripts se ejecutaron de
+Las corridas automatizadas de medición y verificación usaron un harness de
+benchmark local (no incluido en este repositorio). Los scripts se ejecutaron de
 forma secuencial (nunca en paralelo).
 
 ## Ver también

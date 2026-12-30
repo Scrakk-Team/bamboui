@@ -82,21 +82,21 @@ Honest reading:
 
 ## Raw data and sources
 
-| Data | File / page |
+| Data | Source / page |
 | --- | --- |
-| Automatic default and legacy v4 (random and deep) | `/tmp/opencode/bench_final_auto.json` (this session's v4 run) |
-| Default v4 with `BAMBOO_PARTIAL=0` / idle | `/tmp/opencode/bench_final_auto.json` |
-| Deep static manual paint-only | `/tmp/opencode/bench_baseline/results.json` (`deep_static_po` key) |
-| Flat manual paint-only (v2 historical) | [BamboUI vs iced (v2)](vs/iced/iced_02.md), [egui v2](vs/egui/egui_02.md) and their historical JSON |
-| BamboUI dynamic v3 vs iced | `/tmp/opencode/bench_deep_iced_results.json` and [BamboUI vs iced (v3)](vs/iced/iced_03.md) |
-| Final branch verification (random and deep default/legacy/idle) | `/tmp/opencode/bench_v4_final_verify.json` |
-| Fair comparison with iced (stable scene) and verify | `/tmp/opencode/bench_deep_v4_fair_results.json`, `/tmp/opencode/bench_deep_v4_fair_verify.json` |
+| Automatic default and legacy v4 (random and deep) | Local v4 benchmark run (this session) |
+| Default v4 with `BAMBOO_PARTIAL=0` / idle | Same local v4 benchmark run (this session) |
+| Deep static manual paint-only | Local deep static baseline measurement (`deep_static_po` key) |
+| Flat manual paint-only (v2 historical) | [BamboUI vs iced (v2)](vs/iced/iced_02.md) and [egui v2](vs/egui/egui_02.md) |
+| BamboUI dynamic v3 vs iced | [BamboUI vs iced (v3)](vs/iced/iced_03.md) |
+| Final branch verification (random and deep default/legacy/idle) | Local final verification run (this session) |
+| Fair comparison with iced (stable scene) and verify | Local fair comparison and verification run (this session); see [BamboUI vs iced (v4)](vs/iced/iced_04.md) |
 
 The branch code's final verification run gave: `random_bench`
 default 13.4–13.8% (full 14.4%), legacy 23.0%; `deep_tree_bench` default
 16.2–16.6%, legacy 30.4%; idle 0.2/0.0%. Variation versus the figures
-in `bench_final_auto.json` is load noise; historical numbers are not changed.
+in the local v4 run is load noise; historical numbers are not changed.
 
-Historical v1/v2/v3 pages and JSON have not been rewritten. Absolute
+Historical v1/v2/v3 pages have not been rewritten. Absolute
 figures depend on the machine (Intel i3-3240, HD Graphics 2500, Mesa
 Vulkan, X11) and background load; always compare in the same session.

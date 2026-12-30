@@ -38,10 +38,9 @@ v3 layout (animated `gap/grow`) and static manual paint-only remain as
 
 > Run date: December 19, 2026. Branch
 > `feat/paint-only-default` (base `1a0a651`, docs/audit changes from this
-> session). New raw data:
-> `/tmp/opencode/bench_deep_v4_fair_results.json` (benchmark) and
-> `/tmp/opencode/bench_deep_v4_fair_verify.json` (idle, captures, and FPS). The
-> historical v1/v2/v3 pages and JSON have not been touched.
+> session). Measurements from this session cover both the benchmark run and
+> the verification run (idle, captures, and FPS). The historical v1/v2/v3
+> pages have not been touched.
 
 ## Executive summary (same stable scene, same session)
 
@@ -111,9 +110,9 @@ v3 layout (animated `gap/grow`) and static manual paint-only remain as
 
 | Category | Figure | Source / note |
 | --- | ---: | --- |
-| Automatic default (recommended headline) | **14.8–15.6% CPU** (animated samples; median trace 15.0%) | `/tmp/opencode/bench_deep_v4_fair_results.json` (new run) |
-| Static manual paint-only (advanced/legacy) | 13.6% | `/tmp/opencode/bench_baseline/results.json` (`deep_static_po`), historical; not re-measured |
-| Legacy rebuild (control/fallback) | 31.6% | `/tmp/opencode/bench_final_auto.json` (`deep_legacy`); in the current example it also reactivates v3 dynamic gaps/weights |
+| Automatic default (recommended headline) | **14.8–15.6% CPU** (animated samples; median trace 15.0%) | Local benchmark run (this session) |
+| Static manual paint-only (advanced/legacy) | 13.6% | Local deep static baseline measurement (`deep_static_po`), historical; not re-measured |
+| Legacy rebuild (control/fallback) | 31.6% | Local v4 benchmark run (`deep_legacy`); in the current example it also reactivates v3 dynamic gaps/weights |
 
 ## Separate reference: dynamic tree v3 (another load)
 
@@ -124,9 +123,8 @@ v3 layout (animated `gap/grow`) and static manual paint-only remain as
 
 With gaps/weights animated every tick BamboUI falls back to rebuild/fallback and we still do not
 match iced's dynamic layout cost; that comparison must not be
-presented as the stable scene. Historical data:
-`/tmp/opencode/bench_deep_iced_results.json`, `/tmp/opencode/bench_deep_v4_results.json`,
-and `/tmp/opencode/bench_final_auto.json`.
+presented as the stable scene. Earlier measurements remain in the historical
+v1/v2/v3 pages linked below.
 
 ## Test environment
 
@@ -152,15 +150,16 @@ BENCH_ANIM=1 ./build/bamboo_random_bench_example
 BENCH_ANIM=1 BENCH_LEGACY_REBUILD=1 ./build/bamboo_deep_tree_bench_example
 BENCH_ANIM=1 BENCH_LEGACY_REBUILD=1 ./build/bamboo_random_bench_example
 
-# Comparativa justa nueva (escribe JSON nuevos, no pisa históricos)
-STARTUP_RUNS=3 python3 /tmp/opencode/bench_deep_fair_v4.py
-python3 /tmp/opencode/verify_deep_fair_v4.py
-
 # Verificación del camino retenido
 BAMBOO_REBUILD_TRACE=1 BENCH_ANIM=1 ./build/bamboo_deep_tree_bench_example
 BAMBOO_UPDATE_TRACE=1 BENCH_ANIM=1 ./build/bamboo_deep_tree_bench_example
 BAMBOO_PARTIAL=0 BENCH_ANIM=1 ./build/bamboo_deep_tree_bench_example
 ```
+
+The fair comparison and verification figures were collected with a local
+benchmark harness (not committed to this repository); the commands above
+reproduce the individual benchmark scenarios, while the verification pass also
+checked idle CPU, captures, and FPS.
 
 ## See also
 

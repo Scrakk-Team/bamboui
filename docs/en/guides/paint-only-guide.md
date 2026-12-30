@@ -47,7 +47,7 @@ as an **advanced and legacy escape hatch**, not as a requirement. Legacy rebuild
 | **2. Manual paint-only** | `set_paint_update()` + `request_paint()` + `find()` + `text_value()` / `set_bounds()` | Escape hatch only for an already profiled hot path with static/constant layout and a fixed box | **Advanced, never required**. Only if you measure a real gain; requires audit (`BAMBOO_PAINT_AUDIT=1`) and A/B. | Flat: ~13.0–13.4% (v2 historical). Deep tree static: ~13.6%. |
 | **3. Legacy rebuild** | `request_repaint()` (or any unsupported mutation falling back to rebuild) | Layout/structure changes, effects/backdrop, DPI/theme/fonts, scroll, focus, unclassifiable cases | **Correctness/fallback path**. It can be the most expensive; it is not the default option for animating paint. | Flat: ~24%. Deep tree stable: ~31.6%. Deep tree dynamic: ~28–32% (v3/v4). |
 
-Numbers are from the v4 run on this machine and session; raw data and
+Numbers are from the v4 run on this machine and session; measurements and
 details of each scene are in
 [Benchmarks](benchmarks.md) and
 [BamboUI vs iced (v4)](../benchmarks/vs/iced/iced_04.md). The flat manual mode

@@ -47,7 +47,7 @@ como **escape hatch avanzado y legacy**, no como requisito. El rebuild legacy
 | **2. Paint-only manual** | `set_paint_update()` + `request_paint()` + `find()` + `text_value()` / `set_bounds()` | Escape hatch solo para un hot path ya perfilado, con layout estático/constante y caja fija | **Avanzado, nunca obligatorio**. Solo si medís una ganancia real; requiere auditoría (`BAMBOO_PAINT_AUDIT=1`) y A/B. | Plana: ~13,0–13,4 % (histórico v2). Árbol profundo estático: ~13,6 %. |
 | **3. Legacy rebuild** | `request_repaint()` (o cualquier mutación no soportada que cae al rebuild) | Cambios de layout/estructura, efectos/backdrop, DPI/tema/fuentes, scroll, foco, casos no clasificables | **Camino de correctitud/fallback**. Puede ser el más caro; no es la opción por defecto para animar pintura. | Plana: ~24 %. Árbol profundo estable: ~31,6 %. Árbol profundo dinámico: ~28–32 % (v3/v4). |
 
-Las cifras son de la corrida v4 en esta máquina y sesión; los datos crudos y
+Las cifras son de la corrida v4 en esta máquina y sesión; las mediciones y
 el detalle de cada escena están en
 [Benchmarks](benchmarks.md) y
 [BamboUI vs iced (v4)](../benchmarks/vs/iced/iced_04.md). El modo manual de

@@ -84,21 +84,21 @@ Lectura honesta:
 
 ## Datos crudos y fuentes
 
-| Dato | Archivo / página |
+| Dato | Fuente / página |
 | --- | --- |
-| Default automático y legacy v4 (random y deep) | `/tmp/opencode/bench_final_auto.json` (corrida v4 de esta sesión) |
-| Default v4 con `BAMBOO_PARTIAL=0` / idle | `/tmp/opencode/bench_final_auto.json` |
-| Paint-only manual estático profundo | `/tmp/opencode/bench_baseline/results.json` (clave `deep_static_po`) |
-| Paint-only manual plano (histórico v2) | [BamboUI vs iced (v2)](vs/iced/iced_02.md), [egui v2](vs/egui/egui_02.md) y sus JSON históricos |
-| Dinámico v3 BamboUI vs iced | `/tmp/opencode/bench_deep_iced_results.json` y [BamboUI vs iced (v3)](vs/iced/iced_03.md) |
-| Verificación final de la rama (random y deep default/legacy/idle) | `/tmp/opencode/bench_v4_final_verify.json` |
-| Comparación justa con iced (escena estable) y verify | `/tmp/opencode/bench_deep_v4_fair_results.json`, `/tmp/opencode/bench_deep_v4_fair_verify.json` |
+| Default automático y legacy v4 (random y deep) | Corrida local de benchmarks v4 (esta sesión) |
+| Default v4 con `BAMBOO_PARTIAL=0` / idle | Misma corrida local de benchmarks v4 (esta sesión) |
+| Paint-only manual estático profundo | Medición base estática profunda local (clave `deep_static_po`) |
+| Paint-only manual plano (histórico v2) | [BamboUI vs iced (v2)](vs/iced/iced_02.md) y [egui v2](vs/egui/egui_02.md) |
+| Dinámico v3 BamboUI vs iced | [BamboUI vs iced (v3)](vs/iced/iced_03.md) |
+| Verificación final de la rama (random y deep default/legacy/idle) | Corrida local de verificación final (esta sesión) |
+| Comparación justa con iced (escena estable) y verify | Comparación justa y verificación locales (esta sesión); ver [BamboUI vs iced (v4)](vs/iced/iced_04.md) |
 
 La corrida de verificación final del código de la rama dio: `random_bench`
 default 13,4–13,8 % (full 14,4 %), legacy 23,0 %; `deep_tree_bench` default
 16,2–16,6 %, legacy 30,4 %; idle 0,2/0,0 %. La variación respecto de las cifras
-de `bench_final_auto.json` es ruido de carga; no se cambian los históricos.
+de la corrida v4 local es ruido de carga; no se cambian los históricos.
 
-Las páginas y JSON históricos v1/v2/v3 no se han reescrito. Las cifras
+Las páginas históricas v1/v2/v3 no se han reescrito. Las cifras
 absolutas dependen de la máquina (Intel i3-3240, HD Graphics 2500, Mesa
 Vulkan, X11) y de la carga de fondo; comparar siempre en la misma sesión.
