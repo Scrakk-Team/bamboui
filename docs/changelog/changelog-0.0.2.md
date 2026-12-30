@@ -1,9 +1,10 @@
-# 0.0.2 — Reliable builds on Windows, Linux and Wayland
+# 0.0.2 — Reliable builds and an experimental step toward macOS
 
 ## Summary of changes
 - Builds are more reliable across platforms: CMake 4 configures again, native Windows/MSVC builds bootstrap their own dependencies, and the Linux library no longer exports fake C++ runtime symbols.
 - Fixed IBus failing to start on Wayland, a heap-buffer-overflow in CSS grid auto-placement (with swapped grid margins), and quadratic overlap scans in long sibling lists.
 - Reduced per-node memory: a node's hover style is now allocated on first use instead of stored inline, shrinking Node from 7,592 to 5,024 bytes.
+- Added an experimental first step toward macOS compatibility: native Cocoa/Metal window support (GLFW Cocoa, CAMetalLayer + Dawn Metal surface, arm64/x86_64 build scaffolding); not fully stable yet (no macOS IME, CI job or release pipeline).
 
 ## Bugs fixed / PRs accepted
 - Made the native Windows/MSVC build self-contained: build-windows.ps1 now bootstraps vcpkg and the required static-md packages, ignores stale glfw3_DIR values, and links GLFW into the demo apps and slider tests. ([#5](https://github.com/Scrakk-Team/bamboui/pull/5); thanks [fireapache](https://github.com/fireapache))
@@ -13,6 +14,7 @@
 - Fixed CSS grid auto-placement writing out of bounds when an item's span did not fit the current row, and horizontal/vertical grid margins being swapped. ([#10](https://github.com/Scrakk-Team/bamboui/pull/10); thanks [GodJeam](https://github.com/GodJeam))
 - Fixed long sibling lists slowing down layout by scanning every earlier sibling for overlap checks on each placement; placed boxes are now skipped via a running maximum of their ends. ([#11](https://github.com/Scrakk-Team/bamboui/pull/11); thanks [Lothnic](https://github.com/Lothnic))
 - Reduced the inline footprint of Node by allocating its hover style on first use (7,592 → 5,024 bytes) instead of storing two full Style blocks per node; Element::hover_style() is unchanged, but direct Node field access now goes through the optional pointer and apps using Node directly need a recompile. ([#12](https://github.com/Scrakk-Team/bamboui/pull/12); thanks [Lothnic](https://github.com/Lothnic))
+- Added an experimental first step toward macOS compatibility: Cocoa/Metal windowing, CAMetalLayer ownership handling, pinned arm64/x86_64 Dawn archives and macOS surface ownership/smoke tests; not fully stable yet. ([#15](https://github.com/Scrakk-Team/bamboui/pull/15); thanks [9LEsko9](https://github.com/9LEsko9))
 
 <!-- extended -->
 ## Extended version
@@ -33,6 +35,11 @@
 
 ### Core runtime and Node footprint
 - Node::hover_style is now a std::unique_ptr<Style> allocated on first use and valid only while has_hover_style is set; recycled slots keep the allocation (like ime_state) so rebuilding hoverable nodes allocates nothing, with perf_pacing guarding alloc-free rebuilds, recycled-slot drops, and sizeof(Node) < 5100. Breaking change for code reading Node::hover_style directly: use -> after checking has_hover_style, and recompile against the new Node size. ([#12](https://github.com/Scrakk-Team/bamboui/pull/12); thanks [Lothnic](https://github.com/Lothnic))
+
+### macOS (experimental)
+- Added src/gpu/dawn/macos_surface.{hpp,mm}: installs a CAMetalLayer on the GLFW Cocoa NSView (refusing host-owned layers), keeps Retina content scale/drawable size in sync, handles zero-sized/minimized windows and restores the previous wantsLayer state on shutdown; Dawn surfaces are created through SurfaceSourceMetalLayer. ([#15](https://github.com/Scrakk-Team/bamboui/pull/15); thanks [9LEsko9](https://github.com/9LEsko9))
+- Kept the existing background device/surface/renderer initialization for Linux and Windows (parallel with GLFW/window setup and first-frame build); only macOS serializes device join and surface/renderer work on the UI thread. Added macOS surface ownership and first-frame smoke tests, and Embedded/SignalHook global-state ownership cleanup shared across platforms. ([#15](https://github.com/Scrakk-Team/bamboui/pull/15); thanks [9LEsko9](https://github.com/9LEsko9))
+- CMake on macOS: OBJCXX with deployment target 11.0, Cocoa/Metal/QuartzCore frameworks, vendored GLFW Cocoa/FreeType/HarfBuzz and Homebrew ICU, auto-detected CMAKE_OSX_ARCHITECTURES, and arm64/x86_64 Dawn prebuilt archives pinned with verified SHA-256 hashes. macOS remains an experimental first step toward compatibility and is not yet fully stable: no macOS IME, CI job or universal release pipeline, and Embedded::attach rejects host views that already own a layer. ([#15](https://github.com/Scrakk-Team/bamboui/pull/15); thanks [9LEsko9](https://github.com/9LEsko9))
 
 <!--
   Copyright 2026 BamboUI Contributors
