@@ -6,6 +6,7 @@
 - Reduced per-node memory: a node's hover style is now allocated on first use instead of stored inline, shrinking Node from 7,592 to 5,024 bytes.
 - Added an experimental first step toward macOS compatibility: native Cocoa/Metal window support (GLFW Cocoa, CAMetalLayer + Dawn Metal surface, arm64/x86_64 build scaffolding); not fully stable yet (no macOS IME, CI job or release pipeline).
 - Fixed a use-after-free in Markdown frontmatter parsing that corrupted long property values, and aligned the Windows test suite with MSVC layout and Windows shell/path behavior.
+- Implemented the Linux open-file dialog through the XDG Desktop Portal over D-Bus/GIO (no GTK), restoring Ui::pick_file() on Linux with optional GIO support.
 
 ## Bugs fixed / PRs accepted
 - Made the native Windows/MSVC build self-contained: build-windows.ps1 now bootstraps vcpkg and the required static-md packages, ignores stale glfw3_DIR values, and links GLFW into the demo apps and slider tests. ([#5](https://github.com/Scrakk-Team/bamboui/pull/5); thanks [fireapache](https://github.com/fireapache))
@@ -19,6 +20,7 @@
 - Added an experimental first step toward macOS compatibility: Cocoa/Metal windowing, CAMetalLayer ownership handling, pinned arm64/x86_64 Dawn archives and macOS surface ownership/smoke tests; not fully stable yet. ([#15](https://github.com/Scrakk-Team/bamboui/pull/15); thanks [9LEsko9](https://github.com/9LEsko9))
 - Fixed Markdown frontmatter values longer than the small-string buffer reading freed memory (long quoted titles, inline lists/maps and nested lists/maps now parse correctly); added long-value regression coverage. ([#16](https://github.com/Scrakk-Team/bamboui/pull/16); thanks [Lothnic](https://github.com/Lothnic))
 - Made the app_identity test pass on Windows: Windows-safe quoting for tool CLI invocations, path-aware XDG fallback comparisons, and skipping the POSIX-only XDG_DATA_DIRS split check on Windows. ([#17](https://github.com/Scrakk-Team/bamboui/pull/17); thanks [Lothnic](https://github.com/Lothnic))
+- Implemented Ui::pick_file() on Linux using the XDG Desktop Portal (GDBus/GIO, no GTK), with correct OpenFile/Response subscription, URI decoding and unit tests; based on the XDG Desktop Portal initiative and idea from [#18](https://github.com/Scrakk-Team/bamboui/pull/18). ([#21](https://github.com/Scrakk-Team/bamboui/pull/21); thanks [MSedgeMC](https://github.com/MSedgeMC))
 
 <!-- extended -->
 ## Extended version
@@ -46,6 +48,9 @@
 
 ### Windows test stability
 - app_identity test now quotes tool CLI commands for cmd /c, compares XDG fallback paths as std::filesystem::path (Windows uses backslashes), and skips the POSIX-only XDG_DATA_DIRS colon-split case on Windows; no production code changed. ([#17](https://github.com/Scrakk-Team/bamboui/pull/17); thanks [Lothnic](https://github.com/Lothnic))
+
+### Linux file dialog (XDG Desktop Portal)
+- Ui::pick_file() now uses org.freedesktop.portal.FileChooser.OpenFile over GDBus (gio-2.0, optional and Linux-only) without GTK: predicts the request path from handle_token and subscribes to org.freedesktop.portal.Request::Response before the call, converts returned file:// URIs with g_filename_from_uri, returns nullopt on cancel/error/unavailable/timeout, and stays independent of BAMBOO_IME_IBUS. Adds unit tests for sender/path escaping, options variant layout, URI decoding and Response parsing; based on the initiative and idea contributed in #18 by MSedgeMC. ([#21](https://github.com/Scrakk-Team/bamboui/pull/21); thanks [MSedgeMC](https://github.com/MSedgeMC))
 
 ### macOS (experimental)
 - Added src/gpu/dawn/macos_surface.{hpp,mm}: installs a CAMetalLayer on the GLFW Cocoa NSView (refusing host-owned layers), keeps Retina content scale/drawable size in sync, handles zero-sized/minimized windows and restores the previous wantsLayer state on shutdown; Dawn surfaces are created through SurfaceSourceMetalLayer. ([#15](https://github.com/Scrakk-Team/bamboui/pull/15); thanks [9LEsko9](https://github.com/9LEsko9))
