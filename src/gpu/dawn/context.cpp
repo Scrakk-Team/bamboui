@@ -452,7 +452,9 @@ bool Context::create_surface(NativeSurface& native) {
 #endif
         return false;
     }
+#if defined(__APPLE__)
     native.macos_surface = {};
+#endif
     return true;
 }
 
