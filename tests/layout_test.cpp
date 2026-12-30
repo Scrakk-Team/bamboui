@@ -308,6 +308,107 @@ void test_grid_tracks_span_autofill() {
     check_near(s3.rect(g3).y, 30.0f, "grid auto-fill: fourth item wraps to row 2");
 }
 
+void test_grid_auto_placement_span_wrap() {
+    // Regression: an auto-placed item with col_span > 1 that does not fit in
+    // the remaining columns of the current row must wrap to the next row
+    // instead of indexing past the occupancy row (heap-buffer-overflow).
+    Scene s;
+    Element root = s.root();
+    root.grid().grid_cols(2).w(px(200.0f)).h(px(120.0f)).gap(10.0f);
+    Element first = div().h(px(20.0f));
+    Element span2 = div().grid_span(2, 1).h(px(20.0f));
+    Element after = div().h(px(20.0f));
+    root.child(first).child(span2).child(after);
+    s.compute(200.0f, 120.0f);
+
+    check_near(s.rect(first).x, 0.0f, "grid span wrap: first item in col 0");
+    check_near(s.rect(first).y, 0.0f, "grid span wrap: first item in row 0");
+    check_near(s.rect(first).w, 95.0f, "grid span wrap: first item spans 1 column");
+    check_near(s.rect(span2).x, 0.0f, "grid span wrap: 2-col span wraps to col 0");
+    check_near(s.rect(span2).y, 30.0f, "grid span wrap: 2-col span moves to row 1");
+    check_near(s.rect(span2).w, 200.0f, "grid span wrap: 2-col span covers full grid width");
+    check_near(s.rect(after).x, 0.0f, "grid span wrap: following item starts on row 2");
+    check_near(s.rect(after).y, 60.0f, "grid span wrap: following item placed below span");
+
+    // A 3-column grid where an explicit item occupies (0, 1): a subsequent
+    // auto-placed 2-col span starts checking at col 1, hits the blocker,
+    // advances to col 2 (2 + 2 > 3), and must wrap to (1, 0).
+    Scene s2;
+    Element root2 = s2.root();
+    root2.grid().grid_cols(3).w(px(320.0f)).h(px(120.0f)).gap(10.0f);
+    Element blocker = div().grid_row(0).grid_col(1).h(px(20.0f));
+    Element lead = div().h(px(20.0f));
+    Element wide = div().grid_span(2, 1).h(px(20.0f));
+    root2.child(blocker).child(lead).child(wide);
+    s2.compute(320.0f, 120.0f);
+
+    check_near(s2.rect(lead).x, 0.0f, "grid blocker wrap: first auto item in col 0");
+    check_near(s2.rect(blocker).x, 110.0f, "grid blocker wrap: explicit blocker in col 1");
+    check_near(s2.rect(wide).x, 0.0f, "grid blocker wrap: 2-col span wraps past col 2 to col 0");
+    check_near(s2.rect(wide).y, 30.0f, "grid blocker wrap: 2-col span lands on row 1");
+    check_near(s2.rect(wide).w, 210.0f, "grid blocker wrap: 2-col span width covers 2 tracks + gap");
+
+    // Explicit column index beyond the template column count with col_span > 1
+    // must clamp cleanly and never yield a negative cell width.
+    Scene s3;
+    Element root3 = s3.root();
+    root3.grid().grid_cols(2).w(px(200.0f)).h(px(80.0f)).gap(10.0f);
+    Element clamped = div().grid_row(0).grid_col(5).grid_span(2, 1).h(px(20.0f));
+    root3.child(clamped);
+    s3.compute(200.0f, 80.0f);
+    check(s3.rect(clamped).w >= 94.9f, "grid explicit oob col: clamped cell width stays valid");
+}
+
+void test_grid_margins_axes() {
+    // Auto-sized grid tracks must add horizontal margins to column widths and
+    // vertical margins to row heights (not swapped).
+    Scene s;
+    Element root = s.root();
+    GridTemplate auto_cols;
+    auto_cols.count = 2;
+    auto_cols.tracks[0] = track_auto();
+    auto_cols.tracks[1] = track_auto();
+    GridTemplate auto_rows;
+    auto_rows.count = 2;
+    auto_rows.tracks[0] = track_auto();
+    auto_rows.tracks[1] = track_auto();
+    root.grid().grid_cols(auto_cols).grid_rows(auto_rows).w(px(300.0f)).h(px(200.0f));
+
+    Element cell00 = div().w(px(50.0f)).h(px(30.0f)).mx(12.0f).my(4.0f);
+    Element cell01 = div().w(px(20.0f)).h(px(20.0f));
+    Element cell10 = div().w(px(20.0f)).h(px(20.0f));
+    root.child(cell00).child(cell01).child(cell10);
+    s.compute(300.0f, 200.0f);
+
+    check_near(s.rect(cell00).x, 12.0f, "grid margins auto track: left margin applied");
+    check_near(s.rect(cell00).y, 4.0f, "grid margins auto track: top margin applied");
+    check_near(s.rect(cell01).x, 74.0f,
+               "grid margins auto track: col 0 width uses mx (50 + 24), not my");
+    check_near(s.rect(cell10).y, 38.0f,
+               "grid margins auto track: row 0 height uses my (30 + 8), not mx");
+
+    // Auto-sized items inside definite grid cells must subtract horizontal
+    // margins from width and vertical margins from height.
+    Scene s2;
+    Element root2 = s2.root();
+    GridTemplate cols;
+    cols.count = 1;
+    cols.tracks[0] = track_px(200.0f);
+    GridTemplate rows;
+    rows.count = 1;
+    rows.tracks[0] = track_px(100.0f);
+    root2.grid().grid_cols(cols).grid_rows(rows).w(px(200.0f)).h(px(100.0f));
+
+    Element item = div().mx(15.0f).my(5.0f);
+    root2.child(item);
+    s2.compute(200.0f, 100.0f);
+
+    check_near(s2.rect(item).x, 15.0f, "grid margins auto size: x starts after left margin");
+    check_near(s2.rect(item).y, 5.0f, "grid margins auto size: y starts after top margin");
+    check_near(s2.rect(item).w, 170.0f, "grid margins auto size: width subtracts mx (200 - 30)");
+    check_near(s2.rect(item).h, 90.0f, "grid margins auto size: height subtracts my (100 - 10)");
+}
+
 void test_absolute_and_relative_padding_box() {
     Scene s;
     Element root = s.root();
@@ -529,6 +630,8 @@ int main() {
     test_percentages_and_aspect_ratio();
     test_wrap();
     test_grid_tracks_span_autofill();
+    test_grid_auto_placement_span_wrap();
+    test_grid_margins_axes();
     test_absolute_and_relative_padding_box();
     test_auto_margins();
     test_fit_content_length();

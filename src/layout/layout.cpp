@@ -399,14 +399,20 @@ float clamp_size(float value, const Style& style, float base_w, float base_h, bo
 bool auto_margin(float value) { return value < kAuto * 0.5f; }
 float margin_or0(float value) { return auto_margin(value) ? 0.0f : value; }
 
+float margin_x(const Style& s) {
+    return margin_or0(s.margin.left) + margin_or0(s.margin.right);
+}
+
+float margin_y(const Style& s) {
+    return margin_or0(s.margin.top) + margin_or0(s.margin.bottom);
+}
+
 float main_margin(const Style& s, bool row) {
-    return row ? margin_or0(s.margin.left) + margin_or0(s.margin.right)
-               : margin_or0(s.margin.top) + margin_or0(s.margin.bottom);
+    return row ? margin_x(s) : margin_y(s);
 }
 
 float cross_margin(const Style& s, bool row) {
-    return row ? margin_or0(s.margin.top) + margin_or0(s.margin.bottom)
-               : margin_or0(s.margin.left) + margin_or0(s.margin.right);
+    return row ? margin_y(s) : margin_x(s);
 }
 
 // Stable CSS `order` for flex/grid items; tree order wins ties. Insertion
@@ -1207,6 +1213,7 @@ size_t place_grid_items(Frame& frame, NodeId id, int columns, int& out_rows,
         return occupied[size_t(row) * size_t(stride) + size_t(col)];
     };
     auto fits = [&](int row, int col, int row_span, int col_span) {
+        if (col < 0 || col + col_span > columns) return false;
         ensure(row + row_span);
         for (int r = row; r < row + row_span; ++r) {
             for (int c = col; c < col + col_span; ++c) {
@@ -1250,9 +1257,13 @@ size_t place_grid_items(Frame& frame, NodeId id, int columns, int& out_rows,
         item.row_span = std::max(1, cs.grid_row_span);
         int row = cursor_row;
         int col = cursor_col;
+        if (col + item.col_span > columns) {
+            col = 0;
+            ++row;
+        }
         while (!fits(row, col, item.row_span, item.col_span)) {
             ++col;
-            if (col >= columns) {
+            if (col + item.col_span > columns) {
                 col = 0;
                 ++row;
             }
@@ -1320,10 +1331,12 @@ void resolve_grid_tracks(const GridTemplate& tpl, float available, float gap, in
 }
 
 float grid_span_size(const float* tracks, int track_count, int start, int span, float gap) {
+    if (start < 0 || start >= track_count || span <= 0) return 0.0f;
+    const int count = std::min(span, track_count - start);
     float total = 0.0f;
-    for (int i = start; i < start + span && i < track_count; ++i) total += tracks[i];
-    if (span > 1) {
-        total += gap * float(std::min(span, track_count - start) - 1);
+    for (int i = start; i < start + count; ++i) total += tracks[i];
+    if (count > 1) {
+        total += gap * float(count - 1);
     }
     return total;
 }
@@ -1348,7 +1361,7 @@ void measure_grid(Frame& frame, NodeId id, float avail_w, LayoutScratch& scratch
         measure(frame, item.id, inner, scratch);
         auto_cols[size_t(std::min(item.col, columns - 1))] =
             std::max(auto_cols[size_t(std::min(item.col, columns - 1))],
-                     child.intrinsic_w + cross_margin(child.style, true));
+                     child.intrinsic_w + margin_x(child.style));
     }
 
     float* cols = scratch.arena.alloc<float>(size_t(columns));
@@ -1360,11 +1373,12 @@ void measure_grid(Frame& frame, NodeId id, float avail_w, LayoutScratch& scratch
     float* row_sizes = scratch.arena.alloc<float>(size_t(row_count));
     for (size_t ii = 0; ii < item_count; ++ii) {
         const GridItem& item = items[ii];
+        const int col = std::min(item.col, columns - 1);
         const float cell_w =
-            grid_span_size(cols, columns, item.col, item.col_span, gap_col(style));
+            grid_span_size(cols, columns, col, item.col_span, gap_col(style));
         measure(frame, item.id, std::max(0.0f, cell_w), scratch);
         const Node& child = frame.node(item.id);
-        const float height = child.intrinsic_h + cross_margin(child.style, false);
+        const float height = child.intrinsic_h + margin_y(child.style);
         const int last = std::min(item.row + item.row_span - 1, row_count - 1);
         row_sizes[last] = std::max(row_sizes[last], height);
     }
@@ -1403,7 +1417,7 @@ void arrange_grid(Frame& frame, NodeId id, Rect content, const Rect& viewport,
         measure(frame, item.id, content.w, scratch);
         auto_cols[size_t(std::min(item.col, columns - 1))] =
             std::max(auto_cols[size_t(std::min(item.col, columns - 1))],
-                     child.intrinsic_w + cross_margin(child.style, true));
+                     child.intrinsic_w + margin_x(child.style));
     }
     float* cols = scratch.arena.alloc<float>(size_t(columns));
     resolve_grid_tracks(style.grid_cols, content.w, gap_col(style), columns, auto_cols,
@@ -1413,11 +1427,12 @@ void arrange_grid(Frame& frame, NodeId id, Rect content, const Rect& viewport,
     float* row_sizes = scratch.arena.alloc<float>(size_t(row_count));
     for (size_t ii = 0; ii < item_count; ++ii) {
         const GridItem& item = items[ii];
+        const int col = std::min(item.col, columns - 1);
         const float cell_w =
-            grid_span_size(cols, columns, item.col, item.col_span, gap_col(style));
+            grid_span_size(cols, columns, col, item.col_span, gap_col(style));
         measure(frame, item.id, std::max(0.0f, cell_w), scratch);
         const Node& child = frame.node(item.id);
-        const float height = child.intrinsic_h + cross_margin(child.style, false);
+        const float height = child.intrinsic_h + margin_y(child.style);
         const int last = std::min(item.row + item.row_span - 1, row_count - 1);
         row_sizes[last] = std::max(row_sizes[last], height);
     }
@@ -1451,8 +1466,8 @@ void arrange_grid(Frame& frame, NodeId id, Rect content, const Rect& viewport,
         const Node& child = frame.node(item.id);
         float w = resolve_length(cs.width, cell_w, child.intrinsic_w);
         float h = resolve_length(cs.height, cell_h, child.intrinsic_h);
-        if (cs.width.is_auto()) w = std::max(0.0f, cell_w - cross_margin(cs, true));
-        if (cs.height.is_auto()) h = std::max(0.0f, cell_h - cross_margin(cs, false));
+        if (cs.width.is_auto()) w = std::max(0.0f, cell_w - margin_x(cs));
+        if (cs.height.is_auto()) h = std::max(0.0f, cell_h - margin_y(cs));
         w = clamp_size(w, cs, cell_w, cell_h, true);
         h = clamp_size(h, cs, cell_w, cell_h, false);
 
