@@ -618,6 +618,57 @@ void test_relayout_dirty_subtree() {
           "dirty: full compute clears dirty flags");
 }
 
+// Children avoid overlapping earlier siblings. The search skips siblings that
+// end before the child starts, and must still find every one that does not.
+void test_overlap_avoidance() {
+    {
+        Scene s;
+        Element root = s.root();
+        root.flex_col().items_start().w(px(200.0f)).h(px(400.0f));
+        Element tall = div().w(px(20.0f)).h(px(100.0f)).shrink(0.0f);
+        // Beside `tall`, so it stays put and ends well before `tall` does.
+        Element side = div().w(px(20.0f)).h(px(20.0f)).shrink(0.0f);
+        s.frame.node(side.id()).style.align_self = Align::End;
+        s.frame.node(side.id()).style.margin.top = -80.0f;
+        // Clear of `side`, but still over `tall`: it has to move below it.
+        Element below = div().w(px(20.0f)).h(px(20.0f)).shrink(0.0f);
+        root.child(tall).child(side).child(below);
+        s.compute(200.0f, 400.0f);
+        check_near(s.frame.node(side.id()).rect.y, 20.0f, "overlap: side by side is allowed");
+        check_near(s.frame.node(below.id()).rect.y, 100.0f,
+                   "overlap: an earlier, longer sibling still pushes");
+    }
+    {
+        Scene s;
+        Element root = s.root();
+        root.flex_row().wrap().items_start().w(px(100.0f)).h(px(200.0f));
+        Element first = div().w(px(60.0f)).h(px(40.0f)).shrink(0.0f);
+        Element second = div().w(px(60.0f)).h(px(20.0f)).shrink(0.0f);
+        s.frame.node(second.id()).style.margin.top = -10.0f;
+        root.child(first).child(second);
+        s.compute(100.0f, 200.0f);
+        check_near(s.frame.node(second.id()).rect.x, 60.0f,
+                   "overlap: a wrapped line is pushed off the previous one");
+    }
+    {
+        Scene s;
+        Element root = s.root();
+        root.flex_col().w(px(200.0f)).h(px(400.0f)).scroll_enabled().gap(2.0f);
+        std::vector<NodeId> rows;
+        for (int i = 0; i < 2000; ++i) {
+            Element row = div().h(px(10.0f));
+            rows.push_back(row.id());
+            root.child(row);
+        }
+        s.compute(200.0f, 400.0f);
+        bool stacked = true;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            stacked = stacked && near(s.frame.node(rows[i]).rect.y, float(i) * 12.0f);
+        }
+        check(stacked, "overlap: a long list keeps its natural positions");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -639,6 +690,7 @@ int main() {
     test_overflow_diagnostic_marker();
     test_measure_memo_includes_avail_height();
     test_relayout_dirty_subtree();
+    test_overlap_avoidance();
 
     if (g_failures > 0) {
         std::printf("layout tests: %d failure(s)\n", g_failures);

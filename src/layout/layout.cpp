@@ -774,6 +774,14 @@ bool overlaps(const Rect& a, const Rect& b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+// `ends` is the running maximum of the placed boxes' ends on one axis, so it
+// never decreases. Every box before the returned index ends at or before
+// `start` and cannot overlap a box that begins there.
+size_t first_overlap_candidate(const float* ends, size_t count, float start) {
+    return size_t(std::partition_point(ends, ends + count,
+                                       [start](float end) { return end <= start; }) - ends);
+}
+
 void arrange(Frame& frame, NodeId id, Rect rect, Rect containing, LayoutScratch& scratch);
 
 // Wrapped flow. Lines are formed on the main axis, then each line distributes
@@ -1035,6 +1043,7 @@ void arrange_wrapped(Frame& frame, NodeId id, Rect content, const Rect& viewport
         }
     }
     Rect* placed = scratch.arena.alloc<Rect>(flow_count);
+    float* placed_ends = scratch.arena.alloc<float>(flow_count);
     size_t placed_count = 0;
 
     for (size_t li = 0; li < line_count; ++li) {
@@ -1087,7 +1096,9 @@ void arrange_wrapped(Frame& frame, NodeId id, Rect content, const Rect& viewport
                 int guard = 0;
                 while (collision && guard++ < int(placed_count) + 2) {
                     collision = false;
-                    for (size_t pi = 0; pi < placed_count; ++pi) {
+                    for (size_t pi = first_overlap_candidate(
+                             placed_ends, placed_count, row ? child_rect.y : child_rect.x);
+                         pi < placed_count; ++pi) {
                         const Rect& previous = placed[pi];
                         if (!overlaps(child_rect, previous)) continue;
                         const float delta = row
@@ -1102,6 +1113,12 @@ void arrange_wrapped(Frame& frame, NodeId id, Rect content, const Rect& viewport
                         break;
                     }
                 }
+                // Lines stack on the cross axis, so earlier lines are skipped.
+                const float placed_end =
+                    row ? child_rect.y + child_rect.h : child_rect.x + child_rect.w;
+                placed_ends[placed_count] =
+                    placed_count > 0 ? std::max(placed_ends[placed_count - 1], placed_end)
+                                     : placed_end;
                 placed[placed_count++] = child_rect;
             }
 
@@ -1906,6 +1923,7 @@ void arrange(Frame& frame, NodeId id, Rect rect, Rect containing, LayoutScratch&
     // children move together instead of each carrying its own offset.
     if (!row && style.scroll.enabled) content.x -= node.scroll_offset_x;
     Rect* placed = scratch.arena.alloc<Rect>(flow_count);
+    float* placed_ends = scratch.arena.alloc<float>(flow_count);
     size_t placed_count = 0;
 
     // Auto margins absorb free space before justify-content (CSS). A margin of
@@ -2013,7 +2031,9 @@ void arrange(Frame& frame, NodeId id, Rect rect, Rect containing, LayoutScratch&
             int guard = 0;
             while (collision && guard++ < int(placed_count) + 2) {
                 collision = false;
-                for (size_t pi = 0; pi < placed_count; ++pi) {
+                for (size_t pi = first_overlap_candidate(
+                         placed_ends, placed_count, row ? child_rect.x : child_rect.y);
+                     pi < placed_count; ++pi) {
                     const Rect& previous = placed[pi];
                     if (!overlaps(child_rect, previous)) continue;
                     const float delta = row
@@ -2028,6 +2048,9 @@ void arrange(Frame& frame, NodeId id, Rect rect, Rect containing, LayoutScratch&
                     break;
                 }
             }
+            const float placed_end = row ? child_rect.x + child_rect.w : child_rect.y + child_rect.h;
+            placed_ends[placed_count] =
+                placed_count > 0 ? std::max(placed_ends[placed_count - 1], placed_end) : placed_end;
             placed[placed_count++] = child_rect;
         }
 
