@@ -51,6 +51,9 @@
 #include "retained.hpp"
 #include "../render/renderer.hpp"
 #include "../text/text_internal.hpp"
+#if defined(__linux__) && defined(BAMBOO_HAVE_GIO)
+#include "../platform/linux/file_portal.hpp"
+#endif
 
 #if defined(__linux__)
 #define GLFW_EXPOSE_NATIVE_X11 1
@@ -1067,30 +1070,8 @@ struct AppState final : Ui {
 
     std::optional<std::string> pick_file(std::string_view filter_name,
                                          std::string_view pattern) override {
-#if defined(BAMBOO_HAVE_WEBKIT)
-        static const bool gtk_ready = gtk_init_check(nullptr, nullptr) != FALSE;
-        if (!gtk_ready) return std::nullopt;
-        GtkWidget* dialog = gtk_file_chooser_dialog_new(
-            "Seleccionar archivo", nullptr, GTK_FILE_CHOOSER_ACTION_OPEN, "Cancelar",
-            GTK_RESPONSE_CANCEL, "Abrir", GTK_RESPONSE_ACCEPT, nullptr);
-        gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
-        gtk_window_present(GTK_WINDOW(dialog));
-        if (!pattern.empty()) {
-            GtkFileFilter* filter = gtk_file_filter_new();
-            gtk_file_filter_set_name(filter, std::string(filter_name).c_str());
-            gtk_file_filter_add_pattern(filter, std::string(pattern).c_str());
-            gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
-        }
-        std::optional<std::string> result;
-        if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) {
-            gchar* filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
-            if (filename) {
-                result = filename;
-                g_free(filename);
-            }
-        }
-        gtk_widget_destroy(dialog);
-        return result;
+#if defined(__linux__) && defined(BAMBOO_HAVE_GIO)
+        return platform::linux_portal::pick_file(filter_name, pattern);
 #else
         (void)filter_name;
         (void)pattern;

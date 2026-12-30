@@ -491,7 +491,8 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND BAMBOO_CORE_SOURCES
         src/platform/desktop/x11.cpp
-        src/platform/desktop/wayland.cpp)
+        src/platform/desktop/wayland.cpp
+        src/platform/linux/file_portal.cpp)
 elseif(WIN32)
     list(APPEND BAMBOO_CORE_SOURCES src/platform/desktop/win32.cpp)
 elseif(APPLE)
@@ -694,6 +695,20 @@ elseif(BAMBOO_IME_IBUS)
     endif()
 else()
     message(STATUS "IME: IBus backend disabled (BAMBOO_IME_IBUS=OFF)")
+endif()
+
+# Optional Linux file chooser backend: the XDG Desktop Portal is driven over
+# GDBus via gio-2.0. This check is independent of IBus (BAMBOO_IME_IBUS=OFF must
+# keep the portal working) and never runs on Windows or macOS.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    pkg_check_modules(BAMBOO_FILEPORTAL_GIO QUIET IMPORTED_TARGET gio-2.0)
+    if(BAMBOO_FILEPORTAL_GIO_FOUND)
+        target_link_libraries(bamboo PRIVATE PkgConfig::BAMBOO_FILEPORTAL_GIO)
+        target_compile_definitions(bamboo PRIVATE BAMBOO_HAVE_GIO=1)
+        message(STATUS "File portal: XDG Desktop Portal enabled (gio-2.0)")
+    else()
+        message(STATUS "File portal: disabled (gio-2.0 not found)")
+    endif()
 endif()
 if(WIN32)
     # IMM32 symbols used by src/ime/windows_backend.cpp.
@@ -1425,6 +1440,20 @@ target_include_directories(bamboo_ime_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/
 target_compile_definitions(bamboo_ime_tests PRIVATE
     BAMBOO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME ime COMMAND bamboo_ime_tests)
+
+# Linux XDG portal file chooser helper: URI conversion, request path/token
+# handling, options variant and Response parsing (no live portal needed).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BAMBOO_FILEPORTAL_GIO_FOUND)
+    add_executable(bamboo_file_portal_tests
+        tests/file_portal_test.cpp
+        src/platform/linux/file_portal.cpp)
+    target_link_libraries(bamboo_file_portal_tests PRIVATE
+        PkgConfig::BAMBOO_FILEPORTAL_GIO)
+    target_include_directories(bamboo_file_portal_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(bamboo_file_portal_tests PRIVATE BAMBOO_HAVE_GIO=1)
+    add_test(NAME file_portal COMMAND bamboo_file_portal_tests)
+endif()
 
 # App identity + desktop integration tests (parser, golden artifacts, XDG
 # install/remove, containers, backend registry, docs ES/EN parity).

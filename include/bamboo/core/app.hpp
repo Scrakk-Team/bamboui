@@ -169,8 +169,8 @@ public:
     // Arbitrary text to the system clipboard (e.g. "Copy path" menu rows).
     virtual void set_clipboard_text(const std::string& /*text*/) {}
 
-    // Native open-file dialog (GTK on Linux). `pattern` is a glob such as
-    // "*.sef"; empty means no filter. Nullopt = cancelled/unavailable.
+    // Native open-file dialog (XDG Desktop Portal on Linux). `pattern` is a
+    // glob such as "*.sef"; empty means no filter. Nullopt = cancelled/unavailable.
     virtual std::optional<std::string> pick_file(std::string_view /*filter_name*/,
                                                  std::string_view /*pattern*/) {
         return std::nullopt;
