@@ -155,7 +155,9 @@ app configuration.
 
 | Variable | Default | Where | What it does |
 | --- | --- | --- | --- |
-| `BAMBOO_DAWN_MODE` | local | `cmake/Dependencies.cmake` | Dawn source: local / system / download (with tag and URL pinned in BAMBOO_DAWN_TAG / BAMBOO_DAWN_URL and root in BAMBOO_DAWN_ROOT). |
+| `BAMBOO_DAWN_MODE` | local | `cmake/Dependencies.cmake` | Dawn source: local / system / download (with tag and URL pinned in BAMBOO_DAWN_TAG / BAMBOO_DAWN_URL and root in BAMBOO_DAWN_ROOT). macOS downloads additionally require a matching SHA-256; `system` still requires a runnable host Tint. |
+| `BAMBOO_DAWN_SHA256_*` | empty | `cmake/Dependencies.cmake` | Architecture-specific SHA-256 for a macOS Dawn archive; URL-only macOS downloads are rejected. |
+| `BAMBOO_DAWN_ROOT` | platform root | `cmake/Dependencies.cmake` | Dawn root; configure looks for `${BAMBOO_DAWN_ROOT}/bin/tint` before searching `tint` on `PATH`. |
 | `BAMBOO_HOT` | ON | `cmake/BambooHot.cmake` | Builds the view as a reloadable module and watches sources. |
 | `BAMBOO_HOT_REPL` | ON | `cmake/BambooHot.cmake` | Enables the in-process compiler via Clang (optional if its dev files are absent). |
 | `BAMBOO_HOT_DEBOUNCE_MS` | 25 | `cmake/BambooHot.cmake` | Quiet period after the last edit before building. |

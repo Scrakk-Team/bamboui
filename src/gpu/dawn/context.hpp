@@ -15,8 +15,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #pragma once
+
 #include <dawn/webgpu_cpp.h>
+
 #include <cstdint>
+
+#include "macos_surface.hpp"
 
 struct GLFWwindow;
 
@@ -26,14 +30,17 @@ namespace bamboo::gpu {
 // The rest of BamboUI only sees logical pixels; this layer owns the swapchain.
 class Context {
 public:
-    // Native handles are read from GLFW on the UI thread, then handed to the
-    // worker so the whole Dawn init (device + surface + pipelines) stays off
-    // the first-frame path. GLFW itself is never called from the worker.
+    // Native handles and the Dawn surface are created/configured on the UI
+    // thread. Only device creation may run in the background.
     struct NativeSurface {
         void* display = nullptr;
         void* handle = nullptr;
         uint64_t x11_window = 0;
         bool wayland = false;
+#if defined(__APPLE__)
+        macos::Surface macos_surface{};
+        float content_scale = 1.0f;
+#endif
         int width = 1;
         int height = 1;
     };
@@ -43,11 +50,14 @@ public:
     bool init_device(bool vsync);
     // Called on the UI thread: only GLFW accessors, no Dawn objects.
     bool capture_native(GLFWwindow* window, NativeSurface& out);
-    // Called on the worker: owns every Dawn surface call.
-    bool create_surface(const NativeSurface& native);
+    // Called on the serialized UI thread after init_device().
+    bool create_surface(NativeSurface& native);
+    // Releases a captured native surface when device setup fails before
+    // create_surface() takes ownership of its lifecycle state.
+    void release_native(NativeSurface& native);
     // Convenience for hosts that init on a single thread.
     bool init_surface(GLFWwindow* window);
-    bool configure(int width, int height);
+    bool configure(int width, int height, float content_scale = 0.0f);
     void shutdown();
 
     wgpu::TextureView begin_frame();
@@ -75,11 +85,16 @@ public:
     bool vsync = true;
 
 private:
-    // Guards configure() until the worker has a surface; the UI thread still
-    // calls refresh_metrics() while the worker is creating one.
+    // Surface lifecycle is serialized by the caller: device creation may run
+    // in the background, but surface/configure/frame/shutdown stay on one UI
+    // thread while the native window and Cocoa view are alive.
     bool m_initialized = false;
     wgpu::TextureView m_view;
     wgpu::Texture m_current_texture;
+#if defined(__APPLE__)
+    macos::Surface m_macos_surface{};
+    float m_macos_content_scale = 1.0f;
+#endif
 };
 
 } // namespace bamboo::gpu

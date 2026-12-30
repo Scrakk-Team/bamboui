@@ -88,7 +88,6 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <semaphore>
 #include <string>
 #include <thread>
 #include <vector>
@@ -114,6 +113,8 @@ void apply_window_size_limits(GLFWwindow* window, const WindowSizeLimits& limits
 
 std::function<void()> g_signal_hook;
 std::function<void(const SignalBase*)> g_signal_source_hook;
+const void* g_signal_hook_owner = nullptr;
+bool g_signal_hook_installed = false;
 
 // Time zero for the whole process, not just App::run(). An app can do work in
 // main() before it asks for a window (theme/extension loading, for instance);
@@ -162,7 +163,24 @@ GLFWcursor* standard_cursor(GLFWcursor*& slot, int shape) {
 
 } // namespace
 
-void SignalHook::install(std::function<void()> fn) { g_signal_hook = std::move(fn); }
+void SignalHook::install(std::function<void()> fn) {
+    g_signal_hook_owner = nullptr;
+    g_signal_hook_installed = bool(fn);
+    g_signal_hook = std::move(fn);
+}
+bool SignalHook::install_for(const void* owner, std::function<void()> fn) {
+    if (g_signal_hook_installed) return false;
+    g_signal_hook_owner = owner;
+    g_signal_hook_installed = bool(fn);
+    g_signal_hook = std::move(fn);
+    return true;
+}
+void SignalHook::clear_if(const void* owner) {
+    if (g_signal_hook_owner != owner) return;
+    g_signal_hook_owner = nullptr;
+    g_signal_hook_installed = false;
+    g_signal_hook = {};
+}
 void SignalHook::install_source(std::function<void(const SignalBase*)> fn) {
     g_signal_source_hook = std::move(fn);
 }
@@ -3850,11 +3868,14 @@ void refresh_metrics(AppState& state, bool configure_gpu = true) {
     // differ, which makes glyphs render at the wrong resolution.
     const float fb_scale = ww > 0 ? float(fw) / float(ww) : 0.0f;
     state.m_scale = fb_scale > 0.0f ? fb_scale : (sx > 0.0f ? sx : 1.0f);
-    if (fw != state.m_fb_w || fh != state.m_fb_h) {
+    // A minimized Cocoa window can report a zero framebuffer. Keep the last
+    // valid drawable configuration and retry when the restore callback reports
+    // a positive physical size.
+    if (fw > 0 && fh > 0 && (fw != state.m_fb_w || fh != state.m_fb_h)) {
         state.m_fb_w = fw;
         state.m_fb_h = fh;
         if (configure_gpu) {
-            state.m_gpu.configure(fw, fh);
+            state.m_gpu.configure(fw, fh, state.m_scale);
             state.m_resize = false;
         }
     }
@@ -3989,29 +4010,12 @@ int App::run(const WindowOptions& options, const Theme& theme,
     state.m_window_size_limits = options.size_limits.normalized();
     const WindowSize initial_size =
         clamp_window_size(options.width, options.height, state.m_window_size_limits);
-    // Dawn's device creation does not need a window. Start it before GLFW even
-    // initializes, then hand the native handles to the worker once the window
-    // exists. Everything else in GPU init stays on that worker.
+    // Dawn device creation is the only background phase. Cocoa, CAMetalLayer,
+    // Dawn surface, renderer and every frame operation stay serialized on the
+    // GLFW/UI thread, so the window cannot race surface lifetime.
     gpu::Context::NativeSurface native{};
     bool native_ok = false;
-    bool gpu_init_ready = false;
-    std::binary_semaphore gpu_native_ready{0};
-    std::jthread gpu_worker([&] {
-        const auto device_begin = std::chrono::steady_clock::now();
-        bool ok = state.m_gpu.init_device(options.vsync);
-        state.m_startup.gpu_device = elapsed_ms(device_begin);
-        gpu_native_ready.acquire();
-        const auto surface_begin = std::chrono::steady_clock::now();
-        if (ok && native_ok) ok = state.m_gpu.create_surface(native);
-        state.m_startup.surface = elapsed_ms(surface_begin);
-        const auto renderer_begin = std::chrono::steady_clock::now();
-        if (ok) {
-            ok = state.m_renderer.init(state.m_gpu.device, state.m_gpu.queue,
-                                       state.m_gpu.format, state.m_gpu.instance);
-        }
-        state.m_startup.renderer = elapsed_ms(renderer_begin);
-        gpu_init_ready = ok;
-    });
+    bool gpu_device_ready = false;
 
     glfwSetErrorCallback([](int code, const char* description) {
         BAMBOO_ERROR("GLFW %d: %s", code, description);
@@ -4019,7 +4023,7 @@ int App::run(const WindowOptions& options, const Theme& theme,
 
     if (!glfwInit()) {
         BAMBOO_ERROR("GLFW: init failed");
-        gpu_native_ready.release();
+        state.m_gpu.shutdown();
         return 1;
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -4056,7 +4060,7 @@ int App::run(const WindowOptions& options, const Theme& theme,
                                           options.title.c_str(), nullptr, nullptr);
     if (!window) {
         BAMBOO_ERROR("GLFW: cannot create window");
-        gpu_native_ready.release();
+        state.m_gpu.shutdown();
         glfwTerminate();
         return 1;
     }
@@ -4064,10 +4068,41 @@ int App::run(const WindowOptions& options, const Theme& theme,
     state.m_native_titlebar = options.native_titlebar;
     // Apply the same constraints the frameless/manual resize clamp uses.
     apply_window_size_limits(window, state.m_window_size_limits);
+
+    std::jthread gpu_worker([&] {
+        const auto device_begin = std::chrono::steady_clock::now();
+        gpu_device_ready = state.m_gpu.init_device(options.vsync);
+        state.m_startup.gpu_device = elapsed_ms(device_begin);
+    });
+    gpu_worker.join();
     native_ok = state.m_gpu.capture_native(window, native);
+    if (!gpu_device_ready || !native_ok) {
+        BAMBOO_ERROR("WebGPU: device or native surface initialization failed");
+        if (native_ok) state.m_gpu.release_native(native);
+        state.m_gpu.shutdown();
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return 1;
+    }
+    const auto surface_begin = std::chrono::steady_clock::now();
+    const bool surface_ok = state.m_gpu.create_surface(native);
+    state.m_startup.surface = elapsed_ms(surface_begin);
+    const auto renderer_begin = std::chrono::steady_clock::now();
+    const bool renderer_ok = surface_ok &&
+        state.m_renderer.init(state.m_gpu.device, state.m_gpu.queue,
+                              state.m_gpu.format, state.m_gpu.instance);
+    state.m_startup.renderer = elapsed_ms(renderer_begin);
+    const bool gpu_init_ready = surface_ok && renderer_ok;
+    if (!gpu_init_ready) {
+        BAMBOO_ERROR("WebGPU: context/renderer init failed");
+        state.m_gpu.shutdown();
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return 1;
+    }
     state.m_x11_window = native.x11_window;
     state.m_x11_display = native.display;
-    state.m_window_handle = make_window_handle(window, native, native_ok);
+    state.m_window_handle = make_window_handle(window, native, true);
     if (state.m_identity.valid()) {
         const desktop::BackendResult identity_result =
             desktop::apply_window_identity(state.m_identity, state.m_window_handle);
@@ -4117,8 +4152,6 @@ int App::run(const WindowOptions& options, const Theme& theme,
             }
         }
     }
-    gpu_native_ready.release();
-
     // Keep the window hidden until the first frame is built, laid out and
     // presented (glfwShowWindow at the end of the first frame) so the user
     // never sees an empty/theme-colored surface while startup work runs.
@@ -4169,8 +4202,8 @@ int App::run(const WindowOptions& options, const Theme& theme,
     if (!options.font_path.empty()) {
         txt::set_default_font(options.font_path);
     }
-    // The GPU worker may still be creating the surface; measure only. The
-    // first-frame join calls refresh_metrics() again to configure the swapchain.
+    // Surface creation and renderer setup are complete before the first frame;
+    // this pass only records initial logical metrics.
     refresh_metrics(state, false);
     state.m_startup.text = elapsed_ms(text_begin);
 
@@ -6034,12 +6067,11 @@ int App::run(const WindowOptions& options, const Theme& theme,
 
             const auto gpu_begin = std::chrono::steady_clock::now();
             if (!gpu_ready) {
-                // Join first: renderer.init() initializes the image cache,
-                // and prefetch() must not read its limits concurrently.
-                gpu_worker.join();
+                // The device worker was joined before surface/renderer init.
                 state.m_renderer.prefetch_images(state.frame);
                 if (!gpu_init_ready) {
                     BAMBOO_ERROR("WebGPU: context/renderer init failed");
+                    state.m_gpu.shutdown();
                     glfwDestroyWindow(window);
                     glfwTerminate();
                     return 1;
@@ -6087,6 +6119,11 @@ int App::run(const WindowOptions& options, const Theme& theme,
             if (first_frame) {
                 glfwShowWindow(window);
                 state.m_window_shown = true;
+#if defined(__APPLE__)
+                if (std::getenv("BAMBOO_MACOS_WINDOW_SMOKE")) {
+                    glfwSetWindowShouldClose(window, GLFW_TRUE);
+                }
+#endif
                 const auto& p = state.m_startup;
                 BAMBOO_INFO("Startup: %.1f ms (total %.1f) · glfw %.1f · text %.1f · components %.1f · build %.1f · layout %.1f · gpu %.1f (device %.1f ∥ surface %.1f · pipelines %.1f) · draw %.1f",
                             startup_ms(), elapsed_ms(g_process_start), p.glfw, p.text,
@@ -6376,6 +6413,9 @@ int App::run(const WindowOptions& options, const Theme& theme,
     if (state.m_resize_h_cursor) glfwDestroyCursor(state.m_resize_h_cursor);
     if (state.m_resize_v_cursor) glfwDestroyCursor(state.m_resize_v_cursor);
     if (state.m_crosshair_cursor) glfwDestroyCursor(state.m_crosshair_cursor);
+    // Dawn surface/device and the borrowed Cocoa layer must be torn down while
+    // the GLFW NSView still exists.
+    state.m_gpu.shutdown();
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;

@@ -144,13 +144,36 @@ The artifacts land in `build-win-msvc/bamboo.dll`, `bamboo.lib`, and
 `bamboo_treesitter.lib`. The script fails with an explicit message if the
 toolchain or Dawn for Windows is missing.
 
+## macOS (standalone window)
+
+The macOS path uses GLFW Cocoa and Dawn Metal. It is an Objective-C++ build; no X11, Wayland or `pkg-config` is required for the window/backend layer. `Embedded::attach` refuses a host view that already has a layer rather than replacing host-owned state; use `Embedded::overlay` or `Embedded::offscreen` for a host that owns its rendering surface. The current tree does not guess a macOS Dawn archive filename. Provide a verified architecture-matching Dawn install via `BAMBOO_DAWN_ROOT` or `BAMBOO_DAWN_MODE=system`; Ubuntu artifacts are never selected on macOS:
+
+```bash
+# Apple Silicon
+cmake -S . -B build-macos -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DBAMBOO_DAWN_MODE=system
+
+# Intel
+cmake -S . -B build-macos-intel -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+  -DBAMBOO_DAWN_MODE=system
+
+cmake --build build-macos --parallel
+BAMBOO_MACOS_WINDOW_SMOKE=1 ctest --test-dir build-macos -R macos_window_smoke --output-on-failure
+```
+
+Always set `CMAKE_OSX_ARCHITECTURES` explicitly so Dawn cannot be selected for the wrong CPU. For an explicit download, pass the matching URL and SHA-256, for example `-DBAMBOO_DAWN_MODE=download -DBAMBOO_DAWN_URL_ARM64=<verified-url> -DBAMBOO_DAWN_SHA256_ARM64=<sha256>` (or `_X86_64`). URL-only downloads are rejected. Universal binaries are not generated automatically: build and validate both slices, then create the release artifact with an explicit `lipo`/XCFramework pipeline after confirming that the selected Dawn, GLFW and ICU libraries contain both architectures. The macOS IME backend remains limited/untested; this port does not claim production IME parity. Use `BAMBOO_IME_BACKEND=none` for a deterministic standalone smoke run if text composition is not required.
+
 ## Dawn: where WebGPU comes from
 
 The cache variable `BAMBOO_DAWN_MODE` decides the source, in this order (`cmake/Dependencies.cmake`):
 
-- `local` (default) — `third_party/dawn`. If absent, CMake automatically switches to downloading.
-- `download` — downloads the pinned prebuilt (`BAMBOO_DAWN_TAG` / `BAMBOO_DAWN_URL`) on first configure.
-- `system` — system `find_package(Dawn)`.
+- `local` (default) — `third_party/dawn` on Linux, `third_party/dawn-win` on native Windows, or the selected `third_party/dawn-arm64` / `third_party/dawn-x86_64` root on macOS. macOS does not silently select a Linux artifact.
+- `download` — downloads the pinned prebuilt on Linux/Windows. On macOS, provide a verified URL and matching `BAMBOO_DAWN_SHA256_ARM64`, `BAMBOO_DAWN_SHA256_X86_64`, or `BAMBOO_DAWN_SHA256_UNIVERSAL`; URL-only downloads are rejected.
+- `system` — system `find_package(Dawn)`. Configure also requires a runnable host `tint`: CMake checks `${BAMBOO_DAWN_ROOT}/bin/tint`, then `tint` on `PATH`. A system Dawn package without Tint fails at configure time; set `BAMBOO_DAWN_ROOT` to the Dawn root containing `bin/tint` or install the matching host Tint separately.
 
 ```bash
 cmake -S . -B build -DBAMBOO_DAWN_MODE=system
@@ -158,6 +181,10 @@ cmake -S . -B build -DBAMBOO_DAWN_MODE=download
 ```
 
 Dawn targets Vulkan, D3D12, Metal, and browser according to the README; in this tree the tested and present path is Linux + Vulkan.
+
+### macOS CI status
+
+The `macos_surface_ownership` CTest contract covers host-layer rejection and standalone layer/state restoration; it runs only on macOS. A macOS CI job is intentionally not enabled yet. The repository does not currently pin verified macOS Dawn archive URLs and SHA-256 values, and it does not establish confirmed GitHub-hosted runner labels for both arm64 and Intel builds. Do not add a guessed `runs-on` label or URL. The remaining CI work is to record those exact inputs, then add separate arm64 and x86_64 compile jobs that run `macos_window_smoke` with the pinned Dawn archive and the matching host Tint path.
 
 ## Installing to link from another app
 

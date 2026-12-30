@@ -280,12 +280,28 @@ bool Context::init_device(bool vsync_) {
 }
 
 bool Context::init(GLFWwindow* window, bool vsync_) {
-    return init_device(vsync_) && init_surface(window);
+    if (!init_device(vsync_)) {
+        shutdown();
+        return false;
+    }
+    if (!init_surface(window)) {
+        shutdown();
+        return false;
+    }
+    return true;
+}
+
+void Context::release_native(NativeSurface& native) {
+#if defined(__APPLE__)
+    macos::shutdown(native.macos_surface);
+#else
+    (void)native;
+#endif
 }
 
 bool Context::capture_native(GLFWwindow* window, NativeSurface& out) {
-    // GLFW accessors must run on the UI thread; capture handles here, use them
-    // on the worker in create_surface().
+    // GLFW/Cocoa accessors and the Dawn surface lifecycle run on the UI thread.
+    // Device creation is the only phase allowed to run in the background.
 #if defined(__linux__)
     // GLFW may be built with X11 only, Wayland only, or both. The native
     // accessors are resolved at runtime so BamboUI links against any build.
@@ -316,18 +332,33 @@ bool Context::capture_native(GLFWwindow* window, NativeSurface& out) {
 #elif defined(_WIN32)
     out.display = GetModuleHandle(nullptr);
     out.handle = glfwGetWin32Window(window);
+#elif defined(__APPLE__)
+    if (!macos::capture(window, out.macos_surface, out.width, out.height,
+                        out.content_scale)) {
+        macos::shutdown(out.macos_surface);
+        BAMBOO_ERROR("WebGPU: cannot capture Cocoa/Metal surface");
+        return false;
+    }
 #else
 #error "BamboUI: unsupported platform for the Dawn surface"
 #endif
 
+#if !defined(__APPLE__)
     int fb_w = 0, fb_h = 0;
     glfwGetFramebufferSize(window, &fb_w, &fb_h);
     out.width = fb_w > 0 ? fb_w : 1;
     out.height = fb_h > 0 ? fb_h : 1;
+#endif
     return true;
 }
 
-bool Context::create_surface(const NativeSurface& native) {
+bool Context::create_surface(NativeSurface& native) {
+#if defined(__APPLE__)
+    // Keep the borrowed view/layer until shutdown even if Dawn rejects the
+    // surface, so failure cleanup can detach only what this adapter installed.
+    m_macos_surface = native.macos_surface;
+    m_macos_content_scale = native.content_scale;
+#endif
     // ── Surface ─────────────────────────────────────────────────────────────
     wgpu::SurfaceDescriptor surface_desc{};
 #if defined(__linux__)
@@ -347,17 +378,30 @@ bool Context::create_surface(const NativeSurface& native) {
     hwnd.hinstance = static_cast<HINSTANCE>(native.display);
     hwnd.hwnd = static_cast<HWND>(native.handle);
     surface_desc.nextInChain = &hwnd;
+#elif defined(__APPLE__)
+    wgpu::SurfaceSourceMetalLayer metal{};
+    metal.layer = native.macos_surface.layer;
+    surface_desc.nextInChain = &metal;
 #endif
 
     surface = instance.CreateSurface(&surface_desc);
     if (!surface) {
         BAMBOO_ERROR("WebGPU: cannot create surface");
+#if defined(__APPLE__)
+        macos::shutdown(m_macos_surface);
+        native.macos_surface = {};
+#endif
         return false;
     }
 
     wgpu::SurfaceCapabilities caps{};
     if (surface.GetCapabilities(adapter, &caps) != wgpu::Status::Success || caps.formatCount == 0) {
         BAMBOO_ERROR("WebGPU: surface has no formats");
+        surface = nullptr;
+#if defined(__APPLE__)
+        macos::shutdown(m_macos_surface);
+        native.macos_surface = {};
+#endif
         return false;
     }
 
@@ -394,20 +438,46 @@ bool Context::create_surface(const NativeSurface& native) {
         }
     }
 
+#if defined(__APPLE__)
+    macos::configure(m_macos_surface, native.width, native.height,
+                     native.content_scale);
+#endif
     m_initialized = true;
-    return configure(native.width, native.height);
+    if (!configure(native.width, native.height)) {
+        m_initialized = false;
+        surface = nullptr;
+#if defined(__APPLE__)
+        macos::shutdown(m_macos_surface);
+        native.macos_surface = {};
+#endif
+        return false;
+    }
+    native.macos_surface = {};
+    return true;
 }
 
 bool Context::init_surface(GLFWwindow* window) {
     NativeSurface native{};
-    return capture_native(window, native) && create_surface(native);
+    if (!capture_native(window, native)) {
+        shutdown();
+        return false;
+    }
+    if (!create_surface(native)) {
+        shutdown();
+        return false;
+    }
+    return true;
 }
 
-bool Context::configure(int w, int h) {
-    // The UI thread can reach here from refresh_metrics() while the worker is
-    // still creating the surface; it must not touch width/height concurrently.
+bool Context::configure(int w, int h, float content_scale) {
+    // Surface lifecycle is serialized on the UI thread. Zero-size windows are
+    // minimized/occluded on macOS; leave the last valid configuration intact.
     if (!m_initialized || !surface || !device) return false;
     if (w <= 0 || h <= 0) return false;
+#if defined(__APPLE__)
+    if (content_scale > 0.0f) m_macos_content_scale = content_scale;
+    macos::configure(m_macos_surface, w, h, m_macos_content_scale);
+#endif
     width = w;
     height = h;
 
@@ -458,8 +528,12 @@ void Context::end_frame() {
 
 void Context::shutdown() {
     m_view = nullptr;
+    m_current_texture = nullptr;
     m_initialized = false;
     surface = nullptr;
+#if defined(__APPLE__)
+    macos::shutdown(m_macos_surface);
+#endif
     queue = nullptr;
     device = nullptr;
     adapter = nullptr;

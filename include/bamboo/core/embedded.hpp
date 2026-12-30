@@ -88,7 +88,7 @@ private:
                                                   std::function<Element(Ui&)> build,
                                                   GLFWwindow* window,
                                                   bool ownsWindow);
-    static void initState(Impl& impl, const Theme& theme,
+    static bool initState(Impl& impl, const Theme& theme,
                           std::function<Element(Ui&)> build);
     std::unique_ptr<Impl> impl_;
 };

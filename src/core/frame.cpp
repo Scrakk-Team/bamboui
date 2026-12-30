@@ -275,6 +275,8 @@ Frame& frame() {
     return *g_frame;
 }
 
+Frame* current_frame() { return g_frame; }
+
 void set_frame(Frame* f) { g_frame = f; }
 
 } // namespace detail

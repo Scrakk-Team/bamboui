@@ -40,13 +40,20 @@ set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ── GLFW 3.4 ────────────────────────────────────────────────────────────────
-# X11 only: Wayland would drag in the wayland-scanner/protocol toolchain.
+# Select only the native window backend. Apple uses Cocoa; Linux keeps X11
+# (Wayland remains disabled to avoid the protocol toolchain).
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_X11 ON CACHE BOOL "" FORCE)
+if(APPLE)
+    set(GLFW_BUILD_COCOA ON CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_X11 OFF CACHE BOOL "" FORCE)
+else()
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_X11 ON CACHE BOOL "" FORCE)
+endif()
 set(GLFW_LIBRARY_TYPE STATIC CACHE STRING "" FORCE)
 FetchContent_Declare(bamboo_glfw
     URL https://github.com/glfw/glfw/archive/refs/tags/3.4.zip

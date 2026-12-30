@@ -17,6 +17,11 @@
 cmake_minimum_required(VERSION 3.22)
 project(BamboUI VERSION 0.0.1 LANGUAGES C CXX)
 
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment target")
+endif()
+
 # Native Windows builds (MSVC/clang-cl on Windows) resolve dependencies with
 # find_package (vcpkg/system) and embed assets as resources. The Linux cross
 # build from build.sh keeps the pkg-config + GNU .s/.incbin path unchanged.
@@ -160,8 +165,19 @@ if(WIN32)
             endif()
         endif()
     endif()
+elseif(APPLE)
+    set(BAMBOO_TINT "${BAMBOO_DAWN_ROOT}/bin/tint")
+    if(NOT EXISTS "${BAMBOO_TINT}")
+        find_program(BAMBOO_HOST_TINT NAMES tint)
+        if(BAMBOO_HOST_TINT)
+            set(BAMBOO_TINT "${BAMBOO_HOST_TINT}")
+        endif()
+    endif()
 else()
     set(BAMBOO_TINT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dawn/bin/tint")
+endif()
+if(NOT EXISTS "${BAMBOO_TINT}")
+    message(FATAL_ERROR "Tint not found: ${BAMBOO_TINT}. Set BAMBOO_DAWN_ROOT or install host tint.")
 endif()
 find_program(BAMBOO_SPIRV_OPT NAMES spirv-opt)
 set(BAMBOO_SPIRV_DIR "${BAMBOO_GENERATED_DIR}/spirv")
@@ -479,7 +495,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(WIN32)
     list(APPEND BAMBOO_CORE_SOURCES src/platform/desktop/win32.cpp)
 elseif(APPLE)
-    list(APPEND BAMBOO_CORE_SOURCES src/platform/desktop/macos.mm)
+    list(APPEND BAMBOO_CORE_SOURCES
+        src/platform/desktop/macos.mm
+        src/gpu/dawn/macos_surface.mm)
 endif()
 
 # ── Components (discovered from components/<id>/data/component.json) ────────
@@ -650,15 +668,21 @@ if(BAMBOO_NATIVE_WINDOWS)
     target_link_libraries(bamboo PRIVATE user32 gdi32 advapi32 ole32)
 endif()
 if(APPLE)
-    target_link_libraries(bamboo PRIVATE "-framework Cocoa")
+    find_library(BAMBOO_COCOA_FRAMEWORK Cocoa REQUIRED)
+    find_library(BAMBOO_METAL_FRAMEWORK Metal REQUIRED)
+    find_library(BAMBOO_QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
+    target_link_libraries(bamboo PRIVATE
+        ${BAMBOO_COCOA_FRAMEWORK}
+        ${BAMBOO_METAL_FRAMEWORK}
+        ${BAMBOO_QUARTZCORE_FRAMEWORK})
 endif()
 
 # Optional IBus backend dependency: gio-2.0 provides GDBus. Without it the
 # rest of the IME module still compiles and the IBus backend reports
 # "unavailable" with a clear error at start().
 option(BAMBOO_IME_IBUS "Build the Linux IBus D-Bus backend when gio-2.0 is available" ON)
-if(BAMBOO_NATIVE_WINDOWS)
-    message(STATUS "IME: IBus backend disabled (Linux only; Windows uses IMM32)")
+if(BAMBOO_NATIVE_WINDOWS OR APPLE)
+    message(STATUS "IME: IBus backend disabled (Linux-only backend)")
 elseif(BAMBOO_IME_IBUS)
     pkg_check_modules(BAMBOO_GIO QUIET IMPORTED_TARGET gio-2.0)
     if(BAMBOO_GIO_FOUND)
@@ -1419,6 +1443,31 @@ target_compile_definitions(bamboo_app_identity_tests PRIVATE
     BAMBOO_APPMETA_TEST_STAGING="${CMAKE_CURRENT_BINARY_DIR}/appmeta/bamboo_icon_probe_example")
 add_dependencies(bamboo_app_identity_tests bamboo_icon_probe_example_app_metadata)
 add_test(NAME app_identity COMMAND bamboo_app_identity_tests)
+
+if(APPLE AND TARGET bamboo_text_example)
+    # First-frame smoke only; the app exits after presenting one Cocoa/Metal frame.
+    add_test(NAME macos_window_smoke COMMAND bamboo_text_example)
+    set_tests_properties(macos_window_smoke PROPERTIES
+        ENVIRONMENT "BAMBOO_MACOS_WINDOW_SMOKE=1"
+        TIMEOUT 30)
+endif()
+
+if(APPLE)
+    # Contract test: attach must reject a host-owned layer without replacing it;
+    # standalone capture must restore the layerless view on shutdown.
+    add_executable(bamboo_macos_surface_ownership_test
+        tests/macos_surface_ownership_test.mm)
+    target_link_libraries(bamboo_macos_surface_ownership_test PRIVATE
+        bamboo
+        PkgConfig::GLFW3
+        ${BAMBOO_COCOA_FRAMEWORK}
+        ${BAMBOO_METAL_FRAMEWORK}
+        ${BAMBOO_QUARTZCORE_FRAMEWORK})
+    target_include_directories(bamboo_macos_surface_ownership_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME macos_surface_ownership
+        COMMAND bamboo_macos_surface_ownership_test)
+endif()
 
 add_test(NAME app_metadata_tool
     COMMAND ${CMAKE_COMMAND}

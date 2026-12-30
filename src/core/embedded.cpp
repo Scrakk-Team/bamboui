@@ -54,6 +54,11 @@ struct EmbeddedState final : Ui {
     retained::PaintAudit m_paintAudit;
     std::map<std::string, NodeId, std::less<>> m_keyIndex;
     GLFWwindow* m_window = nullptr;
+    void* m_previousUserPointer = nullptr;
+    GLFWframebuffersizefun m_previousFramebufferSize = nullptr;
+    GLFWcursorposfun m_previousCursorPos = nullptr;
+    GLFWmousebuttonfun m_previousMouseButton = nullptr;
+    bool m_callbacksInstalled = false;
 
     float m_logicalW = 1.0f;
     float m_logicalH = 1.0f;
@@ -218,10 +223,23 @@ void onMouseButton(GLFWwindow* window, int button, int action, int) {
     s->m_needsRender = true;
 }
 
-void installCallbacks(GLFWwindow* window) {
-    glfwSetFramebufferSizeCallback(window, &onFramebufferSize);
-    glfwSetCursorPosCallback(window, &onCursorPos);
-    glfwSetMouseButtonCallback(window, &onMouseButton);
+void installCallbacks(GLFWwindow* window, EmbeddedState& s) {
+    s.m_previousUserPointer = glfwGetWindowUserPointer(window);
+    s.m_previousFramebufferSize = glfwSetFramebufferSizeCallback(window, &onFramebufferSize);
+    s.m_previousCursorPos = glfwSetCursorPosCallback(window, &onCursorPos);
+    s.m_previousMouseButton = glfwSetMouseButtonCallback(window, &onMouseButton);
+    s.m_callbacksInstalled = true;
+}
+
+void clearCallbacks(EmbeddedState& s) {
+    if (!s.m_callbacksInstalled || !s.m_window) return;
+    glfwSetFramebufferSizeCallback(s.m_window, s.m_previousFramebufferSize);
+    glfwSetCursorPosCallback(s.m_window, s.m_previousCursorPos);
+    glfwSetMouseButtonCallback(s.m_window, s.m_previousMouseButton);
+    if (glfwGetWindowUserPointer(s.m_window) == &s) {
+        glfwSetWindowUserPointer(s.m_window, s.m_previousUserPointer);
+    }
+    s.m_callbacksInstalled = false;
 }
 
 void refreshMetrics(EmbeddedState& s) {
@@ -372,21 +390,27 @@ struct Embedded::Impl {
     gpu::Offscreen offscreen;
     bool ownsWindow = false;
     bool offscreenMode = false;
+    bool ownsGlobalState = false;
     std::chrono::steady_clock::time_point offscreenStart =
         std::chrono::steady_clock::now();
 };
 
 Embedded::Embedded(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
-void Embedded::initState(Impl& impl, const Theme& theme,
+bool Embedded::initState(Impl& impl, const Theme& theme,
                          std::function<Element(Ui&)> build) {
     EmbeddedState& s = impl.state;
     s.m_build = std::move(build);
     Theme::set(theme);
     txt::init();
     load_components(s.m_components);
+    if (detail::current_frame() != nullptr ||
+        !SignalHook::install_for(&impl, [&s] { s.m_dirty = true; })) {
+        return false;
+    }
     detail::set_frame(&s.frame);
-    SignalHook::install([&s] { s.m_dirty = true; });
+    impl.ownsGlobalState = true;
+    return true;
 }
 
 std::unique_ptr<Embedded> Embedded::createCommon(const Options& options,
@@ -399,24 +423,34 @@ std::unique_ptr<Embedded> Embedded::createCommon(const Options& options,
     s.m_window = window;
     impl->ownsWindow = ownsWindow;
 
-    initState(*impl, theme, std::move(build));
+    if (!initState(*impl, theme, std::move(build))) return nullptr;
     if (!options.window.font_path.empty()) txt::set_default_font(options.window.font_path);
 
+    installCallbacks(window, s);
     glfwSetWindowUserPointer(window, &s);
-    installCallbacks(window);
     refreshMetrics(s);
 
+    auto fail = [&] {
+        clearCallbacks(s);
+        if (impl->ownsGlobalState) {
+            SignalHook::clear_if(&*impl);
+            if (detail::current_frame() == &s.frame) detail::set_frame(nullptr);
+            impl->ownsGlobalState = false;
+        }
+        s.m_gpu.shutdown();
+        if (ownsWindow) glfwDestroyWindow(window);
+        return std::unique_ptr<Embedded>{};
+    };
+
+    if (!impl->ownsGlobalState) return fail();
     if (!s.m_gpu.init(window, options.vsync)) {
         BAMBOO_ERROR("Embedded: WebGPU context init failed");
-        if (ownsWindow) glfwDestroyWindow(window);
-        return nullptr;
+        return fail();
     }
     if (!s.m_renderer.init(s.m_gpu.device, s.m_gpu.queue, s.m_gpu.format,
                            s.m_gpu.instance)) {
         BAMBOO_ERROR("Embedded: renderer init failed");
-        s.m_gpu.shutdown();
-        if (ownsWindow) glfwDestroyWindow(window);
-        return nullptr;
+        return fail();
     }
 
     return std::unique_ptr<Embedded>(new Embedded(std::move(impl)));
@@ -424,8 +458,17 @@ std::unique_ptr<Embedded> Embedded::createCommon(const Options& options,
 
 Embedded::~Embedded() {
     if (!impl_) return;
-    if (impl_->offscreenMode) impl_->offscreen.shutdown();
-    else impl_->state.m_gpu.shutdown();
+    if (impl_->offscreenMode) {
+        impl_->offscreen.shutdown();
+    } else {
+        clearCallbacks(impl_->state);
+        impl_->state.m_gpu.shutdown();
+    }
+    if (impl_->ownsGlobalState) {
+        SignalHook::clear_if(&*impl_);
+        if (detail::current_frame() == &impl_->state.frame) detail::set_frame(nullptr);
+        impl_->ownsGlobalState = false;
+    }
     if (impl_->ownsWindow && impl_->state.m_window) {
         glfwDestroyWindow(impl_->state.m_window);
     }
@@ -468,11 +511,15 @@ std::unique_ptr<Embedded> Embedded::offscreen(const Theme& theme,
                                               std::function<Element(Ui&)> build) {
     auto impl = std::make_unique<Impl>();
     impl->offscreenMode = true;
-    initState(*impl, theme, std::move(build));
+    if (!initState(*impl, theme, std::move(build))) return nullptr;
 
     impl->offscreenStart = std::chrono::steady_clock::now();
     if (!impl->offscreen.init()) {
         BAMBOO_ERROR("Embedded::offscreen: device init failed");
+        impl->offscreen.shutdown();
+        SignalHook::clear_if(&*impl);
+        if (detail::current_frame() == &impl->state.frame) detail::set_frame(nullptr);
+        impl->ownsGlobalState = false;
         return nullptr;
     }
     if (!impl->state.m_renderer.init(impl->offscreen.device(),
@@ -481,6 +528,9 @@ std::unique_ptr<Embedded> Embedded::offscreen(const Theme& theme,
                                      impl->offscreen.instance())) {
         BAMBOO_ERROR("Embedded::offscreen: renderer init failed");
         impl->offscreen.shutdown();
+        SignalHook::clear_if(&*impl);
+        if (detail::current_frame() == &impl->state.frame) detail::set_frame(nullptr);
+        impl->ownsGlobalState = false;
         return nullptr;
     }
     return std::unique_ptr<Embedded>(new Embedded(std::move(impl)));

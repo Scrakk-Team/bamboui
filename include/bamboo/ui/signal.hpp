@@ -41,6 +41,8 @@ public:
 class SignalHook {
 public:
     static void install(std::function<void()> fn);
+    static bool install_for(const void* owner, std::function<void()> fn);
+    static void clear_if(const void* owner);
     // Source-aware hook installed by App::run(). Receives the Signal that
     // changed; returns nothing, the host decides between retained update and
     // full rebuild. When no source hook is installed, notify(source) falls back
